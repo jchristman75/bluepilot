@@ -49,16 +49,17 @@ if COMMA_HARDWARE:
     out vec4 fragColor;
     uniform int engaged;
     uniform int enhance_driver;
+    uniform float bp_saturation;  // BluePilot: road camera saturation when engaged == 2 (BPRoadCameraColor)
 
     void main() {
       vec4 color = texture(texture0, fragTexCoord);
-      if (engaged == 1) {
+      if (engaged >= 1) {
         float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));  // Luma
-        color.rgb = mix(vec3(gray), color.rgb, 0.2);  // 20% saturation
+        color.rgb = mix(vec3(gray), color.rgb, engaged == 2 ? bp_saturation : 0.2);  // 20% saturation (BluePilot: or bp_saturation)
         color.rgb = clamp((color.rgb - 0.5) * 1.2 + 0.5, 0.0, 1.0);  // +20% contrast
         color.rgb = pow(color.rgb, vec3(1.0/1.28));
         fragColor = vec4(color.rgb, color.a);
-      } else if (engaged == 0) {  // BluePilot: engaged == 2 = full color (BPColorRoadCamera), no filter
+      } else {
         color.rgb *= 0.85;  // 85% opacity
       }
       if (enhance_driver == 1) {
@@ -79,16 +80,17 @@ else:
     out vec4 fragColor;
     uniform int engaged;
     uniform int enhance_driver;
+    uniform float bp_saturation;  // BluePilot: road camera saturation when engaged == 2 (BPRoadCameraColor)
 
     void main() {
       float y = texture(texture0, fragTexCoord).r;
       vec2 uv = texture(texture1, fragTexCoord).ra - 0.5;
       vec3 rgb = vec3(y + 1.402*uv.y, y - 0.344*uv.x - 0.714*uv.y, y + 1.772*uv.x);
-      if (engaged == 1) {
+      if (engaged >= 1) {
         float gray = dot(rgb, vec3(0.299, 0.587, 0.114));
-        rgb = mix(vec3(gray), rgb, 0.2);  // 20% saturation
+        rgb = mix(vec3(gray), rgb, engaged == 2 ? bp_saturation : 0.2);  // 20% saturation (BluePilot: or bp_saturation)
         rgb = clamp((rgb - 0.5) * 1.2 + 0.5, 0.0, 1.0);  // +20% contrast
-      } else if (engaged == 0) {  // BluePilot: engaged == 2 = full color (BPColorRoadCamera), no filter
+      } else {
         rgb *= 0.85;  // 85% opacity
       }
       // TODO: the images out of camerad need some more correction and

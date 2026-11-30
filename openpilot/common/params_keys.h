@@ -382,7 +382,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"mici_hide_onroad_border", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"BPHideOnroadBorder", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"BPHideCameraView", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"BPColorRoadCamera", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: MICI road camera stays in full color while engaged (bp/mici/onroad/cameraview_bp.py)
+    {"BPRoadCameraColor", {PERSISTENT | BACKUP, INT, "0"}},  // BluePilot: MICI road camera saturation while engaged, 0..4 = 20/40/60/80/100% (stock 20%) (bp/mici/onroad/cameraview_bp.py)
     {"BPRadRacerTheme", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"BPThemePack", {PERSISTENT | BACKUP, STRING, ""}},
     {"BPThemeAutoSeasonal", {PERSISTENT | BACKUP, BOOL, "0"}},

@@ -108,10 +108,21 @@ sections:
     widget: toggle
     title: '[Visuals] Minimal Driving View'
     description: Disable camera feed & only show lane lines and model path.
-  - key: BPColorRoadCamera
-    widget: toggle
-    title: '[Visuals] Full Color Road Camera (C4)'
-    description: Keep the road camera in full color while engaged instead of the black-and-white engaged look (comma 4).
+  - key: BPRoadCameraColor
+    widget: multiple_button
+    title: '[Visuals] Road Camera Color (C4)'
+    description: How much color the road camera keeps while engaged. 20% is the stock near black-and-white look (comma 4).
+    options:
+    - value: 0
+      label: 20%
+    - value: 1
+      label: 40%
+    - value: 2
+      label: 60%
+    - value: 3
+      label: 80%
+    - value: 4
+      label: 100%
     visibility:
     - $ref: '#/macros/mici_only'
   - key: BPThemePack
