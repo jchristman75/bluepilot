@@ -58,7 +58,7 @@ if COMMA_HARDWARE:
         color.rgb = clamp((color.rgb - 0.5) * 1.2 + 0.5, 0.0, 1.0);  // +20% contrast
         color.rgb = pow(color.rgb, vec3(1.0/1.28));
         fragColor = vec4(color.rgb, color.a);
-      } else {
+      } else if (engaged == 0) {  // BluePilot: engaged == 2 = full color (BPColorRoadCamera), no filter
         color.rgb *= 0.85;  // 85% opacity
       }
       if (enhance_driver == 1) {
@@ -88,7 +88,7 @@ else:
         float gray = dot(rgb, vec3(0.299, 0.587, 0.114));
         rgb = mix(vec3(gray), rgb, 0.2);  // 20% saturation
         rgb = clamp((rgb - 0.5) * 1.2 + 0.5, 0.0, 1.0);  // +20% contrast
-      } else {
+      } else if (engaged == 0) {  // BluePilot: engaged == 2 = full color (BPColorRoadCamera), no filter
         rgb *= 0.85;  // 85% opacity
       }
       // TODO: the images out of camerad need some more correction and

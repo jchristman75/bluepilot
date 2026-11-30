@@ -50,6 +50,7 @@ class VisualsLayoutMici(NavScroller):
     self.hide_fade = BigParamControlBP("Hide Onroad Fade", "mici_hide_onroad_fade")
     self.hide_border = BigParamControlBP("Hide Onroad Border", "BPHideOnroadBorder")
     self.hide_camera_view = BigParamControlBP("Minimal Driving View", "BPHideCameraView")
+    self.color_road_camera = BigParamControlBP("Full Color Road Camera", "BPColorRoadCamera")
     self.rainbow_lane_lines = BigParamControlBP("Rainbow Lane Lines", "BPRainbowLines")
     self.show_blindspot_ui = BigParamControlBP("Show Blindspot Overlay", "ShowBlindspotOverlay")
     self.show_brake_status = BigParamControlBP("Show Brake Status", "ShowBrakeStatus")
@@ -77,6 +78,7 @@ class VisualsLayoutMici(NavScroller):
       self.hide_fade,
       self.hide_border,
       self.hide_camera_view,
+      self.color_road_camera,
       self.rainbow_lane_lines,
       self.show_blindspot_ui,
       self.show_brake_status,
@@ -94,6 +96,7 @@ class VisualsLayoutMici(NavScroller):
       ("mici_hide_onroad_fade", self.hide_fade),
       ("BPHideOnroadBorder", self.hide_border),
       ("BPHideCameraView", self.hide_camera_view),
+      ("BPColorRoadCamera", self.color_road_camera),
       ("BPThemeAutoSeasonal", self.theme_auto_seasonal),
       ("BPRainbowLines", self.rainbow_lane_lines),
       ("ShowBlindspotOverlay", self.show_blindspot_ui),

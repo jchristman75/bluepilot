@@ -2341,6 +2341,19 @@
           "description": "Disable camera feed & only show lane lines and model path."
         },
         {
+          "key": "BPColorRoadCamera",
+          "widget": "toggle",
+          "title": "[Visuals] Full Color Road Camera (C4)",
+          "description": "Keep the road camera in full color while engaged instead of the black-and-white engaged look (comma 4).",
+          "visibility": [
+            {
+              "type": "capability",
+              "field": "device_type",
+              "equals": "mici"
+            }
+          ]
+        },
+        {
           "key": "BPThemePack",
           "widget": "multiple_button",
           "title": "[Visuals] Theme",
