@@ -24,6 +24,33 @@ def test_failed_and_loading_never_show_the_watts():
   assert eb.badge_mode("failed", True) != "watts" and eb.badge_mode("loading", True) != "watts"
 
 
+# ---- utilization bar and temperature ----
+
+@pytest.mark.parametrize("percent,expected", [(None, 0.0), (0, 0.0), (45, 0.45), (100, 1.0), (130, 1.0), (-5, 0.0)])
+def test_the_usage_bar_fill_is_clamped(percent, expected):
+  assert eb.usage_fraction(percent) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("temp,expected", [(47.0, "47°"), (46.6, "47°"), (None, "--°"), (0.0, "--°")])
+def test_the_temperature_text(temp, expected):
+  assert eb.temp_text(temp) == expected
+
+
+@pytest.mark.parametrize("temp,expected", [
+  (40.0, (60, 220, 100)), (60.0, (60, 220, 100)),   # green up to 60
+  (70.0, (255, 220, 0)),                            # yellow
+  (80.0, (255, 140, 0)),                            # orange
+  (90.0, (255, 45, 35)), (105.0, (255, 45, 35)),    # red at 90 and above
+  (None, (255, 255, 255)),
+])
+def test_the_temperature_color_stops(temp, expected):
+  assert eb.temp_color(temp) == expected
+
+
+def test_the_temperature_color_blends_between_stops():
+  assert eb.temp_color(75.0) == (255, 180, 0)        # halfway yellow -> orange
+
+
 # ---- why it failed ----
 
 PCIE_L0 = 0x78

@@ -9,6 +9,11 @@ is driving) the orange GPU logo from the home screen shows, whatever the wattage
 Power comes from chestnutState.powerDrawW (hardwared, 10 Hz), which carries the SMU's
 AverageSocketPower that modeld samples. modeld only re-reads the SMU every 100 sends (~10 s),
 so the number steps rather than tracks.
+
+Under the wattage a rounded bar shows GPU utilization (chestnutState.gpuUsagePercent, the SMU's AverageGfxActivity), and
+beside the logo's connector tab the GPU hotspot temperature (chestnutState.tempC), green to 60 C, then yellow and
+orange to red at 90 C. Both come from the same ~10 s SMU
+sample, so the bar's fill is smoothed to glide between steps.
 """
 import math
 
@@ -16,7 +21,7 @@ import pyray as rl
 
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.bp.lib.egpu_badge import badge_mode, failure_reason
+from openpilot.selfdrive.ui.bp.lib.egpu_badge import badge_mode, failure_reason, temp_color, temp_text, usage_fraction
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -33,9 +38,20 @@ REASON_FONT_SIZE = 20
 REASON_COLOR = rl.Color(255, 176, 60, 255)
 REASON_GAP = 2
 # Screen-body area of the logo (where "GPU" sits), as fractions of the icon.
-BODY_CENTER_Y = 0.385
+BODY_CENTER_Y = 0.33
 TEXT_MAX_W = 0.80
-TEXT_MAX_H = 0.48
+TEXT_MAX_H = 0.44
+
+# Utilization bar inside the screen body, under the wattage (fractions of the icon).
+BAR_CENTER_Y = 0.64
+BAR_W = 0.70
+BAR_H = 6
+BAR_TRACK_COLOR = rl.Color(12, 20, 16, 70)
+BAR_FILL_COLOR = rl.Color(12, 20, 16, 235)
+# Temperature beside the connector tab (the tab ends at 0.54 of the width; its middle is 0.935 of the height).
+TEMP_FONT_SIZE = 16
+TEMP_LEFT_X = 0.58
+TEMP_CENTER_Y = 0.935
 MAX_FONT_SIZE = 40
 
 # Lines up with MiciComplication's column (WIDTH 80, 5 px from the right edge).
@@ -67,6 +83,9 @@ class EgpuWattsIcon(Widget):
     self._font: rl.Font = gui_app.font(FontWeight.BOLD)
     self._alpha_filter = FirstOrderFilter(0.0, 0.15, 1 / gui_app.target_fps)
     self._watts: float | None = None
+    self._usage: float | None = None
+    self._temp_c: float | None = None
+    self._usage_filter = FirstOrderFilter(0.0, 0.5, 1 / gui_app.target_fps)
     self._reason = "FAILED"
 
   def _update_state(self) -> None:
@@ -80,6 +99,13 @@ class EgpuWattsIcon(Widget):
       self._watts = sm["chestnutState"].powerDrawW
     elif not sm.alive["chestnutState"]:
       self._watts = None
+    if sm.alive["chestnutState"] and sm.valid["chestnutState"]:
+      cs_now = sm["chestnutState"]
+      self._usage = float(cs_now.gpuUsagePercent)
+      self._temp_c = float(cs_now.tempC) if cs_now.tempC > 0 else self._temp_c
+    elif not sm.alive["chestnutState"]:
+      self._usage = None
+      self._temp_c = None
 
     # why the big model failed, from what the eGPU board reports (shown under the failure icon)
     alive = bool(sm.alive["chestnutState"] and sm.valid["chestnutState"])
@@ -136,3 +162,21 @@ class EgpuWattsIcon(Widget):
     pos = rl.Vector2(column_center_x - size.x / 2, y + ICON_H * BODY_CENTER_Y - size.y / 2)
     color = rl.Color(TEXT_COLOR.r, TEXT_COLOR.g, TEXT_COLOR.b, int(TEXT_COLOR.a * TEXT_OPACITY * alpha))
     rl.draw_text_ex(self._font, text, pos, font_size, 0, color)
+
+    # utilization bar: a rounded track with the fill drawn over it
+    fill = self._usage_filter.update(usage_fraction(self._usage))
+    bar_w = ICON_W * BAR_W
+    bar = rl.Rectangle(column_center_x - bar_w / 2, y + ICON_H * BAR_CENTER_Y - BAR_H / 2, bar_w, BAR_H)
+    rl.draw_rectangle_rounded(bar, 1.0, 8, rl.Color(BAR_TRACK_COLOR.r, BAR_TRACK_COLOR.g, BAR_TRACK_COLOR.b, int(BAR_TRACK_COLOR.a * alpha)))
+    if fill * bar_w >= 1.0:
+      fill_w = max(fill * bar_w, BAR_H)  # never narrower than the rounded ends
+      rl.draw_rectangle_rounded(rl.Rectangle(bar.x, bar.y, fill_w, BAR_H), 1.0, 8,
+                                rl.Color(BAR_FILL_COLOR.r, BAR_FILL_COLOR.g, BAR_FILL_COLOR.b, int(BAR_FILL_COLOR.a * TEXT_OPACITY * alpha)))
+
+    # temperature beside the connector tab, colored by heat, with a shadow since it sits on the road
+    t = temp_text(self._temp_c)
+    tsize = measure_text_cached(self._font, t, TEMP_FONT_SIZE)
+    tx = min(x + ICON_W * TEMP_LEFT_X, x + ICON_W - tsize.x)
+    tpos = rl.Vector2(tx, y + ICON_H * TEMP_CENTER_Y - tsize.y / 2)
+    rl.draw_text_ex(self._font, t, rl.Vector2(tpos.x + 1, tpos.y + 1), TEMP_FONT_SIZE, 0, rl.Color(0, 0, 0, int(160 * alpha)))
+    rl.draw_text_ex(self._font, t, tpos, TEMP_FONT_SIZE, 0, rl.Color(*temp_color(self._temp_c), int(255 * alpha)))
