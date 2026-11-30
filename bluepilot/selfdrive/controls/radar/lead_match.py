@@ -14,6 +14,10 @@ radar point (Steer_Assist_Data) that is fine; with ~20-70 raw tracks it is not:
   3. potential_low_speed_lead() makes any stationary radar point within 25 m a lead at low speed
      without the camera; raw tracks include curbs and parked cars (phantom leads in lots).
      -> raw tracks never do that; the Steer_Assist_Data object still can.
+  4. A new track's Kalman accel (aLeadK) starts at 0 and swings while its speed estimate settles: route 5e4 t=3493
+     a lead born at 130 m read -2..-3.2 m/s^2 for ~1.5 s with an 11-15 s time to impact, and the planner braked
+     at -2.1 (the car hit -3.2).
+     -> scale aLeadK by the track's age over its first NEW_TRACK_S, unless the lead is close or closing fast.
 
 install() swaps these into the radard module of the current process only. bp_radard calls it; the
 stock radard process is not affected.
@@ -24,6 +28,27 @@ MAX_X_STD_FRAC, MIN_X_STD = 0.1, 2.0   # m: range std clamped to max(2 m, 10 % o
 MAX_Y_STD, MAX_V_STD = 2.0, 2.0        # m, m/s
 GATE_Y = 2.5                           # m, lateral gate (stock has none)
 STICKY_D_FRAC, STICKY_D_MIN, STICKY_Y, STICKY_V = 0.35, 8.0, 3.0, 12.0
+NEW_TRACK_S = 2.0                      # s: a new track's aLeadK ramps from 0 to full over this long
+TRACK_DT = 0.05                        # s per radard update (20 Hz, polled on modelV2)
+URGENT_TTC_S, URGENT_HEADWAY_S = 4.0, 1.0  # no damping when the lead is this close in time to impact / in headway
+
+
+def damp_new_track_accel(lead_dict, tracks, v_ego):
+  """Scale a young radar track's aLeadK by its age (see 4. above). Changes lead_dict in place and returns it."""
+  if not lead_dict.get('present') or not lead_dict.get('radar'):
+    return lead_dict
+  trk = tracks.get(lead_dict.get('radarTrackId'))
+  if trk is None:
+    return lead_dict
+  frac = trk.cnt * TRACK_DT / NEW_TRACK_S
+  if frac >= 1.0:
+    return lead_dict
+  d_rel, v_rel = lead_dict['dRel'], lead_dict['vRel']
+  ttc = d_rel / -v_rel if v_rel < -0.1 else float('inf')
+  if ttc < URGENT_TTC_S or d_rel < URGENT_HEADWAY_S * max(v_ego, 1.0):
+    return lead_dict
+  lead_dict['aLeadK'] = float(lead_dict['aLeadK'] * max(frac, 0.0))
+  return lead_dict
 
 
 class LeadMatcher:
@@ -63,7 +88,9 @@ def install(radard_mod) -> LeadMatcher:
     # radard calls get_lead for leadOne with low_speed_override=True and for leadTwo with False:
     # keep a separate sticky track per lead
     matcher.key = 'one' if low_speed_override else 'two'
-    return stock_get_lead(*args, low_speed_override=low_speed_override, **kwargs)
+    lead_dict = stock_get_lead(*args, low_speed_override=low_speed_override, **kwargs)
+    v_ego, tracks = (args[0], args[2]) if len(args) >= 3 else (kwargs['v_ego'], kwargs['tracks'])
+    return damp_new_track_accel(lead_dict, tracks, v_ego)
 
   def potential_low_speed_lead(self, v_ego):
     return self.identifier < RAW_ID_BASE and stock_low_speed(self, v_ego)

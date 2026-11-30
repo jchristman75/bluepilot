@@ -85,6 +85,12 @@ REGEN_PLAN_FLOOR = regen_decel(REGEN_MIN_GAS)  # deepest planned decel propulsio
 BRAKE_REGEN_DEEP = BrakeThresholds(on=REGEN_PLAN_FLOOR - 0.05, off=REGEN_PLAN_FLOOR + 0.1)
 REGEN_MIN_SPEED = 3.0  # m/s; below this (and when stopping) the stock thresholds apply
 FRICTION_BACKUP_MIN_REQUEST = 0.3  # m/s^2: the failing-regen backup needs at least this much brake request to act on
+# Regen -> friction handover. When the brake flag comes on, propulsion regen drops out and the brake request steps in;
+# stepping straight to the request bit 0.5-1.4 m/s^2 harder than asked for the first ~0.6 s (routes 5e4-5e6: 50
+# handovers above 18 mph, the overshoot grows with the step from the decel being delivered to the request). So the
+# brake request starts from the decel the car is delivering and ramps to the planner's request, unless it is urgent.
+FRICTION_RAMP_STEP = 0.05          # m/s^2 per 50 Hz scan (2.5 m/s^3)
+FRICTION_RAMP_MAX_REQUEST = -3.0   # m/s^2: a request this deep goes straight through
 
 # Launch from a stop (BPLaunchBoost). At a green light with no lead the e2e model pulls away with
 # +0.15..+0.35 m/s^2; a held Mach-E doesn't move on that (route 537 t=373/501: +0.2..+0.34 for 1-1.5 s,
@@ -246,6 +252,9 @@ class LongitudinalExt:
     self.deep_regen_allowed = CP_SP is not None and bool(CP_SP.safetyParam & FordSafetyFlagsBP.REGEN_BLEND)
     self.regen_mass_kg = FORD_REGEN_MASS_KG.get(CP.carFingerprint if CP is not None else None, FORD_REGEN_MASS_DEFAULT_KG)
     self.regen_monitor = RegenShortfallMonitor()
+    self.brake_last = False
+    self.v_ego_last = 0.0
+    self.friction_ramp = None  # ramped brake request during a regen -> friction handover, None when not ramping
 
     # Launch from a stop
     self.launch_armed = False
@@ -359,6 +368,29 @@ class LongitudinalExt:
         accel, gas = max(accel, LAUNCH_ACCEL), max(gas, LAUNCH_ACCEL)
     return accel, gas
 
+  def _lead_urgent(self):
+    """True when the lead is close in time or a collision is near (the same limits BP follow uses)."""
+    lead = self._read_lead()
+    if lead is None or lead.d_rel <= 0:
+      return False
+    ttc = lead.d_rel / -lead.v_rel if lead.v_rel < -0.1 else 120.0
+    return ttc < self.URGENT_TTC_S or lead.d_rel / max(self.v_ego_last, 0.5) < self.URGENT_LEAD_TIME_S
+
+  def _friction_handover(self, CC, CS, accel, brake_actuate, regen_active):
+    """Brake request during a regen -> friction handover: start from the decel being delivered, ramp to `accel`."""
+    self.v_ego_last = CS.out.vEgo
+    if brake_actuate and not self.brake_last and regen_active:
+      self.friction_ramp = min(max(float(CS.out.aEgo), accel), 0.0)
+    self.brake_last = brake_actuate
+    if self.friction_ramp is None:
+      return accel
+    if (not brake_actuate or not CC.longActive or accel < FRICTION_RAMP_MAX_REQUEST or
+        self.friction_ramp - FRICTION_RAMP_STEP <= accel or self._lead_urgent()):
+      self.friction_ramp = None
+      return accel
+    self.friction_ramp -= FRICTION_RAMP_STEP
+    return self.friction_ramp
+
   def update(self, CC, CS, op_accel, op_gas, accel_due_to_pitch, v_ego_mph, stopping, target_speed):
     """
     Apply BluePilot longitudinal follow control on top of stock op_accel/op_gas.
@@ -434,6 +466,8 @@ class LongitudinalExt:
       self.brake.on = brake_actuate = True
     if not regen_only:
       self.regen_monitor.reset(CS.out.aEgo)
+    accel = self._friction_handover(CC, CS, accel, brake_actuate, regen_active)
+    self.bp_accel_last = accel
 
     if deep and regen_only:
       gas = max(regen_request(gas), gas_floor)  # what to ask the car for to get the planned decel (rounding stays inside ford.h)

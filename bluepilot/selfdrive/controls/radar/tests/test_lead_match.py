@@ -74,3 +74,46 @@ def test_raw_tracks_never_make_a_low_speed_lead_on_their_own(R):
   cmbb = track(R, 3, 10.0, 0.2, 0.0, v_ego)                 # Ford's Steer_Assist_Data object
   assert not raw.potential_low_speed_lead(v_ego)
   assert cmbb.potential_low_speed_lead(v_ego)
+
+
+def _young_track(R, age_updates, d, v_lead, v_ego, a_lead):
+  t = track(R, RAW_ID_BASE + 9, d, 0.0, v_lead, v_ego)
+  t.cnt = age_updates
+  t.aLeadK = a_lead
+  return t
+
+
+def _lead_dict(t):
+  return t.get_RadarState(0.9)
+
+
+def test_damping_scales_with_track_age(R):
+  v_ego = 30.8
+  for cnt, want in [(10, -3.2 * 0.25), (20, -3.2 * 0.5), (40, -3.2), (200, -3.2)]:
+    t = _young_track(R, cnt, 124.0, 21.8, v_ego, -3.2)
+    d = lead_match.damp_new_track_accel(_lead_dict(t), {t.identifier: t}, v_ego)
+    assert d['aLeadK'] == pytest.approx(want)
+
+
+def test_no_damping_when_the_lead_is_close_or_closing_fast(R):
+  v_ego = 25.0
+  close = _young_track(R, 5, 20.0, 24.0, v_ego, -3.0)       # 0.8 s headway
+  fast = _young_track(R, 5, 60.0, 5.0, v_ego, -3.0)         # 20 m/s closing: TTC 3 s
+  for t in (close, fast):
+    d = lead_match.damp_new_track_accel(_lead_dict(t), {t.identifier: t}, v_ego)
+    assert d['aLeadK'] == -3.0
+
+
+def test_vision_only_leads_are_untouched(R):
+  d = {'present': True, 'radar': False, 'radarTrackId': -1, 'dRel': 80.0, 'vRel': -5.0, 'aLeadK': -2.0}
+  assert lead_match.damp_new_track_accel(dict(d), {}, 25.0)['aLeadK'] == -2.0
+
+
+def test_get_lead_damps_a_new_track_end_to_end(R):
+  v_ego = 30.8
+  t = track(R, RAW_ID_BASE + 3, 124.0, 0.0, 21.8, v_ego)   # one update old
+  t.aLeadK = -3.0
+  cp = SimpleNamespace(brand='ford', flags=0)
+  out = R.get_lead(v_ego, True, {t.identifier: t}, lead(125.5, 0.0, 21.8), v_ego, 0.9, cp, SimpleNamespace(flags=0))
+  assert out['present'] and out['radar']
+  assert -0.1 < out['aLeadK'] < 0.0

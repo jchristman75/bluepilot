@@ -638,3 +638,56 @@ def test_known_bp_keys_follow_the_param():
 def test_the_real_exception_is_not_a_keyerror():
   from openpilot.common.params import UnknownKeyName
   assert not issubclass(UnknownKeyName, KeyError)
+
+
+# ---- regen -> friction handover ramp (routes 5e4-5e6: the brakes bit 0.5-1.4 m/s^2 harder than asked at flag-on) ----
+
+from opendbc.sunnypilot.car.ford.longitudinal_ext import FRICTION_RAMP_MAX_REQUEST, FRICTION_RAMP_STEP  # noqa: E402
+
+
+def _step_a(c, accel, a_ego, v_ego=15.0):
+  return c.update(cc(True, accel), cs(v_ego, a_ego=a_ego), accel, accel, 0.0, v_ego * 2.23694, False, 0.0)
+
+
+def _handover(c, request=-2.0, a_ego=-0.5, frames=60):
+  for _ in range(10):
+    assert not _step_a(c, -0.3, -0.3).brake_actuate          # regen only
+  return [_step_a(c, request, a_ego) for _ in range(frames)]
+
+
+def test_handover_ramps_from_the_delivered_decel_to_the_request():
+  c = Ctrl(regen=True)
+  rs = _handover(c)
+  assert all(r.brake_actuate for r in rs)
+  sent = [r.accel for r in rs]
+  assert sent[0] == pytest.approx(-0.5 - FRICTION_RAMP_STEP)
+  assert all(b - a == pytest.approx(-FRICTION_RAMP_STEP) for a, b in zip(sent[:20], sent[1:20], strict=False))
+  assert sent[-1] == -2.0 and min(sent) == -2.0               # reaches the request, never deeper
+
+
+def test_handover_ends_when_the_planner_eases_off():
+  c = Ctrl(regen=True)
+  _handover(c, frames=5)
+  r = _step_a(c, -0.7, -0.6)
+  assert r.accel == -0.7 and c.friction_ramp is None
+
+
+def test_no_ramp_for_a_deep_request():
+  c = Ctrl(regen=True)
+  rs = _handover(c, request=FRICTION_RAMP_MAX_REQUEST - 0.2)
+  assert rs[0].accel == FRICTION_RAMP_MAX_REQUEST - 0.2
+
+
+@pytest.mark.parametrize('d_rel,v_rel', [(12.0, -1.0),    # 0.8 s headway
+                                         (30.0, -10.0)])  # 3 s to impact
+def test_no_ramp_when_the_lead_is_urgent(d_rel, v_rel):
+  c = Ctrl(regen=True)
+  _set_lead(c, SimpleNamespace(present=True, dRel=d_rel, vRel=v_rel, vLead=15.0 + v_rel, radar=True, aLeadK=0.0))
+  rs = _handover(c)
+  assert rs[0].accel == -2.0
+
+
+def test_no_ramp_when_regen_blend_is_off():
+  c = Ctrl(regen=False)
+  r = _step_a(c, -2.0, -0.5)
+  assert r.brake_actuate and r.accel == -2.0
