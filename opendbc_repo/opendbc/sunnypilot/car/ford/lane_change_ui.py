@@ -41,6 +41,15 @@ def display_state(lc_state: str, lc_dir: str, available: bool) -> int:
   return READY if available else OFF
 
 
+def lane_change_min_speed(pause_enabled: bool, pause_min_speed: float, is_metric: bool) -> float:
+  """m/s below which openpilot won't change lanes. With "Disable Auto Lane Change Under Speed"
+  (BlinkerPauseLaneChange) on, BlinkerPauseLateral pauses lateral on a blinker below
+  BlinkerMinLateralControlSpeed (mph, or km/h when metric), so no lane change can happen there either."""
+  if not pause_enabled:
+    return MIN_SPEED
+  return max(MIN_SPEED, pause_min_speed * (1000 / 3600 if is_metric else MPH_TO_MS))
+
+
 class LaneChangeDisplay:
   """Per-frame state for the cluster lane-change display while openpilot steers."""
 
@@ -53,13 +62,15 @@ class LaneChangeDisplay:
     self.clear_frames = 0
 
   def update(self, lc_state: str, lc_dir: str, v_ego: float, left_blindspot: bool,
-             right_blindspot: bool) -> tuple[int, int, int]:
+             right_blindspot: bool, min_speed: float = MIN_SPEED) -> tuple[int, int, int]:
     """Returns (LaneChgStat_D_Dsply, LaneChgBlkLeft_B_Dsply, LaneChgBlkRight_B_Dsply). Call only while
-    openpilot steers (latActive); call reset() otherwise."""
+    openpilot steers (latActive); call reset() otherwise. min_speed (m/s) is where lane changes become
+    possible; see lane_change_min_speed()."""
+    min_speed = max(min_speed, MIN_SPEED)
     if self.available:
-      self.available = v_ego >= MIN_SPEED - MIN_SPEED_HYST
+      self.available = v_ego >= min_speed - MIN_SPEED_HYST
     else:
-      self.available = v_ego >= MIN_SPEED
+      self.available = v_ego >= min_speed
 
     state = display_state(lc_state, lc_dir, self.available)
 

@@ -6,8 +6,8 @@ from opendbc.can import CANPacker, CANParser
 from opendbc.car.ford.values import CarControllerParams, FordFlags
 from opendbc.sunnypilot.car.ford import fordcan_ext
 from opendbc.sunnypilot.car.ford.hud_ext import HudExt
-from opendbc.sunnypilot.car.ford.lane_change_ui import (CLEAR_FRAMES, MIN_SPEED, LaneChangeDisplay,
-                                                        display_state)
+from opendbc.sunnypilot.car.ford.lane_change_ui import (CLEAR_FRAMES, MIN_SPEED, MPH_TO_MS, LaneChangeDisplay,
+                                                        display_state, lane_change_min_speed)
 
 DBC = 'ford_lincoln_base_pt'
 ADDR = 0x4D6
@@ -83,6 +83,19 @@ class TestStateMapping(unittest.TestCase):
     self.assertEqual(d.update('off', 'none', MIN_SPEED, False, False)[0], 4)
     self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.3, False, False)[0], 4)
     self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.5, False, False)[0], 0)
+
+  def test_pause_lane_change_under_speed_setting(self):
+    """BlinkerPauseLaneChange + BlinkerMinLateralControlSpeed (43 mph on the Mach-E) raise the threshold."""
+    self.assertEqual(lane_change_min_speed(False, 43, False), MIN_SPEED)
+    self.assertAlmostEqual(lane_change_min_speed(True, 43, False), 43 * MPH_TO_MS)
+    self.assertAlmostEqual(lane_change_min_speed(True, 70, True), 70 / 3.6)
+    self.assertEqual(lane_change_min_speed(True, 10, False), MIN_SPEED)  # never below openpilot's own minimum
+    d = LaneChangeDisplay()
+    v43 = lane_change_min_speed(True, 43, False)
+    self.assertEqual(d.update('off', 'none', 40 * MPH_TO_MS, False, False, v43)[0], 0)
+    self.assertEqual(d.update('off', 'none', 43 * MPH_TO_MS, False, False, v43)[0], 4)
+    self.assertEqual(d.update('off', 'none', 42.5 * MPH_TO_MS, False, False, v43)[0], 4)  # hysteresis
+    self.assertEqual(d.update('off', 'none', 41.5 * MPH_TO_MS, False, False, v43)[0], 0)
 
   def test_blindspot_hides_that_side(self):
     d = LaneChangeDisplay()

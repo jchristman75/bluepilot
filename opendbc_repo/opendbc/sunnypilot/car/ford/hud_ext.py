@@ -12,7 +12,7 @@ generation with BluePilot-specific features:
 from opendbc.car import structs
 from opendbc.car.ford.values import CarControllerParams, FordFlags
 from opendbc.sunnypilot.car.ford import fordcan_ext
-from opendbc.sunnypilot.car.ford.lane_change_ui import LaneChangeDisplay
+from opendbc.sunnypilot.car.ford.lane_change_ui import LaneChangeDisplay, lane_change_min_speed, MIN_SPEED
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
@@ -128,6 +128,7 @@ class HudExt:
     self.send_lane_change_cluster_msg = False
     self.lane_change_disp = LaneChangeDisplay()
     self.lane_change_disp_last = None
+    self.lane_change_min_speed = MIN_SPEED
 
     # UI state tracking
     self.fcw_alert_last = False
@@ -146,6 +147,11 @@ class HudExt:
     if not (CP.flags & FordFlags.CANFD):
       self.send_hands_free_cluster_msg = False
     self.send_lane_change_cluster_msg = bool(CP.flags & FordFlags.CANFD) and params.get_bool("BPLaneChangeCluster")
+    if self.send_lane_change_cluster_msg:
+      self.lane_change_min_speed = lane_change_min_speed(
+        params.get_bool("BlinkerPauseLaneChange"),
+        float(params.get("BlinkerMinLateralControlSpeed", return_default=True) or 0),
+        params.get_bool("IsMetric"))
 
   def update_dm(self, hud_control, main_on, standstill, frame):
     """Compute DM state (TJA message, TJA warning, hands-off level).
@@ -253,7 +259,7 @@ class HudExt:
       lc_state = str(meta.laneChangeState) if meta is not None else 'off'
       lc_dir = str(meta.laneChangeDirection) if meta is not None else 'none'
       state, blk_left, blk_right = self.lane_change_disp.update(
-        lc_state, lc_dir, CS.out.vEgo, CS.out.leftBlindspot, CS.out.rightBlindspot)
+        lc_state, lc_dir, CS.out.vEgo, CS.out.leftBlindspot, CS.out.rightBlindspot, self.lane_change_min_speed)
     else:
       self.lane_change_disp.reset()
 
