@@ -1,3 +1,4 @@
+import numpy as np
 import pyray as rl
 
 from openpilot.cereal.visionipc import VisionStreamType
@@ -20,8 +21,6 @@ class MiciCameraViewBP(MiciCameraView):
     # BluePilot: Rad Racer theme draws its own scene over a black sky (mirrors TICI)
     self._bp_rad_racer_theme = theme_pack.rad_racer_active(self._bp_camera_params)
     self._bp_road_saturation = self._read_road_saturation()
-    self._bp_saturation_loc = rl.get_shader_location(self.shader, "bp_saturation")
-    self._bp_saturation_val = rl.ffi.new("float[1]", [ROAD_SATURATIONS[0]])
     self._bp_camera_param_counter = 0
 
   def _update_state(self):
@@ -37,7 +36,7 @@ class MiciCameraViewBP(MiciCameraView):
     return (
       (self._bp_hide_camera_view or self._bp_rad_racer_theme) and
       ui_state.is_onroad() and
-      self._stream_type != VisionStreamType.VISION_STREAM_DRIVER
+      self._stream_type != VisionStreamType.VISION_STREAM_CABIN
     )
 
   def _render(self, rect: rl.Rectangle):
@@ -73,12 +72,11 @@ class MiciCameraViewBP(MiciCameraView):
       idx = 0  # a key added after boot is unknown to the params library the UI started with until a reboot
     return ROAD_SATURATIONS[min(max(idx, 0), len(ROAD_SATURATIONS) - 1)]
 
-  def _update_texture_color_filtering(self):
-    super()._update_texture_color_filtering()
-    # BPRoadCameraColor: road camera saturation while engaged (stock desaturates it to 20%)
-    if (self._bp_road_saturation != ROAD_SATURATIONS[0] and ui_state.status != UIStatus.DISENGAGED and
-        self._stream_type != VisionStreamType.VISION_STREAM_DRIVER):
-      self._engaged_val[0] = 2
-      self._bp_saturation_val[0] = self._bp_road_saturation
-      rl.set_shader_value(self.shader, self._engaged_loc, self._engaged_val, rl.ShaderUniformDataType.SHADER_UNIFORM_INT)
-      rl.set_shader_value(self.shader, self._bp_saturation_loc, self._bp_saturation_val, rl.ShaderUniformDataType.SHADER_UNIFORM_FLOAT)
+  def _frame_color(self) -> tuple[np.ndarray | None, float]:
+    # BPRoadCameraColor: road camera saturation while engaged (stock 20%). Only the saturation changes; the
+    # curve (contrast + display gamma, a LUT on upstream's CPU view) passes through, so this override works
+    # unchanged on both the GL shader view and upstream's rl.cpu.nv12 view.
+    curve, saturation = super()._frame_color()
+    if ui_state.status != UIStatus.DISENGAGED and self._stream_type != VisionStreamType.VISION_STREAM_CABIN:
+      saturation = self._bp_road_saturation
+    return curve, saturation

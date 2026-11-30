@@ -49,13 +49,13 @@ if COMMA_HARDWARE:
     out vec4 fragColor;
     uniform int engaged;
     uniform int enhance_driver;
-    uniform float bp_saturation;  // BluePilot: road camera saturation when engaged == 2 (BPRoadCameraColor)
+    uniform float saturation;  // BluePilot: engaged saturation from _frame_color() (stock 20%)
 
     void main() {
       vec4 color = texture(texture0, fragTexCoord);
-      if (engaged >= 1) {
+      if (engaged == 1) {
         float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));  // Luma
-        color.rgb = mix(vec3(gray), color.rgb, engaged == 2 ? bp_saturation : 0.2);  // 20% saturation (BluePilot: or bp_saturation)
+        color.rgb = mix(vec3(gray), color.rgb, saturation);  // 20% saturation (BluePilot: was the literal 0.2)
         color.rgb = clamp((color.rgb - 0.5) * 1.2 + 0.5, 0.0, 1.0);  // +20% contrast
         color.rgb = pow(color.rgb, vec3(1.0/1.28));
         fragColor = vec4(color.rgb, color.a);
@@ -80,15 +80,15 @@ else:
     out vec4 fragColor;
     uniform int engaged;
     uniform int enhance_driver;
-    uniform float bp_saturation;  // BluePilot: road camera saturation when engaged == 2 (BPRoadCameraColor)
+    uniform float saturation;  // BluePilot: engaged saturation from _frame_color() (stock 20%)
 
     void main() {
       float y = texture(texture0, fragTexCoord).r;
       vec2 uv = texture(texture1, fragTexCoord).ra - 0.5;
       vec3 rgb = vec3(y + 1.402*uv.y, y - 0.344*uv.x - 0.714*uv.y, y + 1.772*uv.x);
-      if (engaged >= 1) {
+      if (engaged == 1) {
         float gray = dot(rgb, vec3(0.299, 0.587, 0.114));
-        rgb = mix(vec3(gray), rgb, engaged == 2 ? bp_saturation : 0.2);  // 20% saturation (BluePilot: or bp_saturation)
+        rgb = mix(vec3(gray), rgb, saturation);  // 20% saturation (BluePilot: was the literal 0.2)
         rgb = clamp((rgb - 0.5) * 1.2 + 0.5, 0.0, 1.0);  // +20% contrast
       } else {
         rgb *= 0.85;  // 85% opacity
@@ -129,6 +129,10 @@ class CameraView(Widget):
     self._engaged_val = rl.ffi.new("int[1]", [1])
     self._enhance_driver_loc = rl.get_shader_location(self.shader, "enhance_driver")
     self._enhance_driver_val = rl.ffi.new("int[1]", [1 if stream_type == VisionStreamType.VISION_STREAM_CABIN else 0])
+    # BluePilot: saturation uniform fed by _frame_color(), upstream's CPU camera view hook
+    self._saturation_loc = rl.get_shader_location(self.shader, "saturation")
+    self._saturation_val = rl.ffi.new("float[1]", [1.0])
+    # End BluePilot
 
     self.frame: VisionBuf | None = None
     self.texture_y: rl.Texture | None = None
@@ -326,6 +330,16 @@ class CameraView(Widget):
     self._engaged_val[0] = 1 if ui_state.status != UIStatus.DISENGAGED else 0
     rl.set_shader_value(self.shader, self._engaged_loc, self._engaged_val, rl.ShaderUniformDataType.SHADER_UNIFORM_INT)
     rl.set_shader_value(self.shader, self._enhance_driver_loc, self._enhance_driver_val, rl.ShaderUniformDataType.SHADER_UNIFORM_INT)
+    # BluePilot: saturation comes from _frame_color() so subclasses override it the way upstream's CPU view does
+    self._saturation_val[0] = self._frame_color()[1]
+    rl.set_shader_value(self.shader, self._saturation_loc, self._saturation_val, rl.ShaderUniformDataType.SHADER_UNIFORM_FLOAT)
+
+  def _frame_color(self) -> tuple[np.ndarray | None, float]:
+    """the frame's per channel curve and saturation, upstream's CPU camera view hook (commaai master
+    selfdrive/ui/mici/onroad/cameraview.py frame_color). The GL shader does the curve itself, so it is None
+    here; on the CPU view (AGNOS 20) it is the rl.cpu.nv12 LUT and subclasses must pass it through."""
+    return None, (0.2 if ui_state.status != UIStatus.DISENGAGED else 1.0)
+    # End BluePilot
 
   def _ensure_connection(self) -> bool:
     if not self.client.is_connected():
