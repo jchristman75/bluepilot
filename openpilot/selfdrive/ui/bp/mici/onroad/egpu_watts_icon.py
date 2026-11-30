@@ -49,8 +49,11 @@ BAR_H = 6
 BAR_TRACK_COLOR = rl.Color(12, 20, 16, 70)
 BAR_FILL_COLOR = rl.Color(12, 20, 16, 235)
 # Temperature beside the connector tab (the tab ends at 0.54 of the width; its middle is 0.935 of the height).
-TEMP_FONT_SIZE = 16
+TEMP_FONT_SIZE = 19
+TEMP_OVERHANG = 3        # how far the temperature may run past the icon's right edge (into the backdrop padding)
 TEMP_LEFT_X = 0.58
+TAB_END_X = 0.54         # right end of the connector tab
+TAB_GAP = 3              # px kept between the tab and the temperature
 TEMP_CENTER_Y = 0.935
 MAX_FONT_SIZE = 40
 
@@ -59,6 +62,11 @@ COMPLICATION_W = 80
 RIGHT_MARGIN = 5
 TOP_MARGIN = 14
 TEXT_CLEARANCE = 10  # gap kept between alert text and the badge
+
+# Subtle dark rounded backdrop behind the running badge so the temperature (on the road) always reads.
+BACKDROP_PAD = 4
+BACKDROP_RADIUS = 10
+BACKDROP_COLOR = rl.Color(0, 0, 0, 90)
 
 TEXT_COLOR = rl.Color(12, 20, 16, 235)
 # Partly see-through so the road shows behind it; the text keeps a little more weight than the logo.
@@ -149,6 +157,24 @@ class EgpuWattsIcon(Widget):
                          rl.Color(255, 255, 255, int(255 * ICON_OPACITY * pulse * alpha)))
       return
 
+    # temperature placement first: the backdrop has to cover it
+    t = temp_text(self._temp_c)
+    temp_font = TEMP_FONT_SIZE
+    tsize = measure_text_cached(self._font, t, temp_font)
+    room = ICON_W + TEMP_OVERHANG - ICON_W * TAB_END_X - TAB_GAP
+    if tsize.x > room:  # "100°" and up: shrink to stay clear of the tab
+      temp_font = int(temp_font * room / tsize.x)
+      tsize = measure_text_cached(self._font, t, temp_font)
+    tx = min(x + ICON_W * TEMP_LEFT_X, x + ICON_W + TEMP_OVERHANG - tsize.x)
+    tpos = rl.Vector2(tx, y + ICON_H * TEMP_CENTER_Y - tsize.y / 2)
+
+    left, top = x - BACKDROP_PAD, y - BACKDROP_PAD
+    right = max(x + ICON_W, tpos.x + tsize.x) + BACKDROP_PAD
+    bottom = max(y + ICON_H, tpos.y + tsize.y) + BACKDROP_PAD / 2
+    backdrop = rl.Rectangle(left, top, right - left, bottom - top)
+    roundness = min(1.0, 2 * BACKDROP_RADIUS / min(backdrop.width, backdrop.height))
+    rl.draw_rectangle_rounded(backdrop, roundness, 12, rl.Color(BACKDROP_COLOR.r, BACKDROP_COLOR.g, BACKDROP_COLOR.b, int(BACKDROP_COLOR.a * alpha)))
+
     rl.draw_texture_ex(self._texture, rl.Vector2(x, y), 0.0, 1.0, rl.Color(255, 255, 255, int(255 * ICON_OPACITY * alpha)))
 
     text = self.watts_text()
@@ -173,10 +199,6 @@ class EgpuWattsIcon(Widget):
       rl.draw_rectangle_rounded(rl.Rectangle(bar.x, bar.y, fill_w, BAR_H), 1.0, 8,
                                 rl.Color(BAR_FILL_COLOR.r, BAR_FILL_COLOR.g, BAR_FILL_COLOR.b, int(BAR_FILL_COLOR.a * TEXT_OPACITY * alpha)))
 
-    # temperature beside the connector tab, colored by heat, with a shadow since it sits on the road
-    t = temp_text(self._temp_c)
-    tsize = measure_text_cached(self._font, t, TEMP_FONT_SIZE)
-    tx = min(x + ICON_W * TEMP_LEFT_X, x + ICON_W - tsize.x)
-    tpos = rl.Vector2(tx, y + ICON_H * TEMP_CENTER_Y - tsize.y / 2)
-    rl.draw_text_ex(self._font, t, rl.Vector2(tpos.x + 1, tpos.y + 1), TEMP_FONT_SIZE, 0, rl.Color(0, 0, 0, int(160 * alpha)))
-    rl.draw_text_ex(self._font, t, tpos, TEMP_FONT_SIZE, 0, rl.Color(*temp_color(self._temp_c), int(255 * alpha)))
+    # temperature beside the connector tab, colored by heat, with a shadow
+    rl.draw_text_ex(self._font, t, rl.Vector2(tpos.x + 1, tpos.y + 1), temp_font, 0, rl.Color(0, 0, 0, int(160 * alpha)))
+    rl.draw_text_ex(self._font, t, tpos, temp_font, 0, rl.Color(*temp_color(self._temp_c), int(255 * alpha)))
