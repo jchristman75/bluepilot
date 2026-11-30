@@ -12,6 +12,7 @@ generation with BluePilot-specific features:
 from opendbc.car import structs
 from opendbc.car.ford.values import CarControllerParams, FordFlags
 from opendbc.sunnypilot.car.ford import fordcan_ext
+from opendbc.sunnypilot.car.ford.lane_change_ui import LaneChangeDisplay
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 
@@ -123,6 +124,10 @@ class HudExt:
     self.send_driver_monitor_can_msg = False
     self.send_lane_depart_can_msg = False
     self.send_hands_free_cluster_msg = False
+    # BluePilot: show openpilot's lane changes on the cluster's lane-change display (BPLaneChangeCluster)
+    self.send_lane_change_cluster_msg = False
+    self.lane_change_disp = LaneChangeDisplay()
+    self.lane_change_disp_last = None
 
     # UI state tracking
     self.fcw_alert_last = False
@@ -140,6 +145,7 @@ class HudExt:
     # Block hands-free UI on CAN vehicles — only CAN FD supports the cluster message
     if not (CP.flags & FordFlags.CANFD):
       self.send_hands_free_cluster_msg = False
+    self.send_lane_change_cluster_msg = bool(CP.flags & FordFlags.CANFD) and params.get_bool("BPLaneChangeCluster")
 
   def update_dm(self, hud_control, main_on, standstill, frame):
     """Compute DM state (TJA message, TJA warning, hands-off level).
@@ -217,6 +223,8 @@ class HudExt:
         self.send_hands_free_cluster_msg, send_ui, send_bars,
         self.tja_warn, self.tja_msg))
 
+    can_sends.extend(self.update_lane_change_ui(CC, CS, frame, packer, CAN, CP))
+
     # Update state for next frame
     self.main_on_last = main_on
     self.send_ui_last = send_ui
@@ -227,3 +235,30 @@ class HudExt:
     self.lead_distance_bars_last = hud_control.leadDistanceBars
 
     return can_sends
+
+  def update_lane_change_ui(self, CC, CS, frame, packer, CAN, CP):
+    """Cluster lane-change display (0x4D6, CAN FD only).
+
+    The panda blocks the camera's copy of 0x4D6 (check_relay), so we always send one: the camera's frame
+    unchanged unless BPLaneChangeCluster is on and openpilot steers, when lane_change_ui.py sets the state and
+    the arrows. Sent at 1 Hz and on any change, as the camera does; nothing until the camera's first frame,
+    so the bits we pass through are always real.
+    """
+    if not (CP.flags & FordFlags.CANFD) or not CS.lane_change_disp_seen:
+      return []
+
+    state = blk_left = blk_right = None
+    if self.send_lane_change_cluster_msg and CC.latActive:
+      meta = self.model.meta if getattr(self, "model", None) is not None else None
+      lc_state = str(meta.laneChangeState) if meta is not None else 'off'
+      lc_dir = str(meta.laneChangeDirection) if meta is not None else 'none'
+      state, blk_left, blk_right = self.lane_change_disp.update(
+        lc_state, lc_dir, CS.out.vEgo, CS.out.leftBlindspot, CS.out.rightBlindspot)
+    else:
+      self.lane_change_disp.reset()
+
+    values = fordcan_ext.lane_change_disp_values(CS.lane_change_disp_stock_values, state, blk_left, blk_right)
+    if (frame % CarControllerParams.LKAS_UI_STEP) == 0 or values != self.lane_change_disp_last:
+      self.lane_change_disp_last = values
+      return [fordcan_ext.create_lane_change_ui_msg(packer, CAN, values)]
+    return []

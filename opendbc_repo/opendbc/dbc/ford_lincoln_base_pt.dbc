@@ -3415,6 +3415,19 @@ BO_ 973 Traffic_RecognitnData: 8 IPMA_ADAS
  SG_ TsrOswWarnMsgTxt_D_Rq : 3|2@0+ (1,0) [0|3] "SED"  GWM
  SG_ TsrMsgTxt_D_Rq : 7|4@0+ (1,0) [0|15] "SED"  GWM
 
+BO_ 1238 LaneChange_Disp: 8 IPMA_ADAS
+ SG_ LaneChgPassthru_0 : 7|8@0+ (1,0) [0|255] "" XXX
+ SG_ LaneChgPassthru_1 : 15|6@0+ (1,0) [0|63] "" XXX
+ SG_ LaneChgBlkRight_B_Dsply : 9|1@0+ (1,0) [0|1] "SED" GWM
+ SG_ LaneChgBlkLeft_B_Dsply : 8|1@0+ (1,0) [0|1] "SED" GWM
+ SG_ LaneChgPassthru_2 : 23|8@0+ (1,0) [0|255] "" XXX
+ SG_ LaneChgPassthru_3 : 31|4@0+ (1,0) [0|15] "" XXX
+ SG_ LaneChgStat_D_Dsply : 27|4@0+ (1,0) [0|15] "SED" GWM
+ SG_ LaneChgPassthru_4 : 39|24@0+ (1,0) [0|16777215] "" XXX
+ SG_ LaneChgPassthru_7 : 63|3@0+ (1,0) [0|7] "" XXX
+ SG_ LaneChgStat2_D_Dsply : 60|4@0+ (1,0) [0|15] "SED" GWM
+ SG_ LaneChgPassthru_8 : 56|1@0+ (1,0) [0|1] "" XXX
+
 BO_ 970 Lane_Assist_Data1: 8 IPMA_ADAS
  SG_ LkaDrvOvrrd_D_Rq : 38|2@0+ (1,0) [0|3] "SED"  PSCM
  SG_ LkaActvStats_D2_Req : 7|3@0+ (1,0) [0|7] "SED"  PSCM

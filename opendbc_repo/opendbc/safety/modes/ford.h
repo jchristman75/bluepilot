@@ -17,6 +17,9 @@
 #define FORD_LateralMotionControl  0x3D3U   // TX by OP, Lateral Control message
 #define FORD_LateralMotionControl2 0x3D6U   // TX by OP, alternate Lateral Control message
 #define FORD_IPMA_Data             0x3D8U   // TX by OP, IPMA and LKAS user interface
+// BluePilot: cluster lane-change display (CAN FD), relayed or rewritten by HudExt
+#define FORD_LaneChange_Disp       0x4D6U   // TX by OP, BlueCruise lane-change display
+// End BluePilot
 
 // CAN bus numbers.
 #define FORD_MAIN_BUS 0U
@@ -921,11 +924,13 @@ static safety_config ford_init(uint16_t param) {
     FORD_COMMON_TX_MSGS
     {FORD_ACCDATA, 0, 8, .check_relay = true},
     {FORD_LateralMotionControl2, 0, 8, .check_relay = true},
+    {FORD_LaneChange_Disp, 0, 8, .check_relay = true},  // BluePilot: cluster lane-change display
   };
 
   static const CanMsg FORD_CANFD_STOCK_TX_MSGS[] = {
     FORD_COMMON_TX_MSGS
     {FORD_LateralMotionControl2, 0, 8, .check_relay = true},
+    {FORD_LaneChange_Disp, 0, 8, .check_relay = true},  // BluePilot: cluster lane-change display
   };
 
   static const CanMsg FORD_STOCK_TX_MSGS[] = {

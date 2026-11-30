@@ -78,6 +78,7 @@ class BluePilotLayout(Widget):
     # Toggle refresh list
     self._refresh_toggles = (
       ("send_hands_free_cluster_msg", self._show_hands_free_ui),
+      ("BPLaneChangeCluster", self._lane_change_cluster),
       ("BPCarGps", self._car_gps),
       ("FordPrefSteerAngleCurvature", self._steer_angle_curvature),
       ("BPDisableLaneLineStatusColor", self._disable_lane_line_status_color),
@@ -122,6 +123,16 @@ class BluePilotLayout(Widget):
       lambda: tr("Display BlueCruise UI on the cluster for supported vehicles."),
       initial_state=self._safe_get_bool(self._params, "send_hands_free_cluster_msg"),
       callback=lambda state: self._toggle_callback(state, "send_hands_free_cluster_msg"),
+      icon="monitoring.png"
+    )
+
+    # Lane changes on the cluster's BlueCruise lane-change display (hud_ext.py / lane_change_ui.py)
+    self._lane_change_cluster = toggle_item(
+      lambda: tr("Show Lane Changes on Cluster"),
+      lambda: tr("Show the BlueCruise lane-change arrows and animation on the cluster while BluePilot steers. " +
+                 "CAN-FD Fords."),
+      initial_state=self._safe_get_bool(self._params, "BPLaneChangeCluster"),
+      callback=lambda state: self._toggle_callback(state, "BPLaneChangeCluster"),
       icon="monitoring.png"
     )
 
@@ -810,6 +821,7 @@ class BluePilotLayout(Widget):
       ]) +
       _section(tr("Vehicle"), [
         self._show_hands_free_ui,
+        self._lane_change_cluster,
         self._car_gps,
         self._steer_angle_curvature,
         self._vbatt_pause_charging,

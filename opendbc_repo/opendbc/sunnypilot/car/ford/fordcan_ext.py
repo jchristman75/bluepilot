@@ -308,6 +308,39 @@ def create_lkas_ui_msg(packer, CAN: CanBus, main_on: bool, enabled: bool, hands:
   return packer.make_can_msg("IPMA_Data", CAN.main, values)
 
 
+LANE_CHANGE_DISP_SIGNALS = (
+  "LaneChgPassthru_0", "LaneChgPassthru_1", "LaneChgBlkRight_B_Dsply", "LaneChgBlkLeft_B_Dsply",
+  "LaneChgPassthru_2", "LaneChgPassthru_3", "LaneChgStat_D_Dsply", "LaneChgPassthru_4",
+  "LaneChgPassthru_7", "LaneChgStat2_D_Dsply", "LaneChgPassthru_8",
+)
+
+
+def lane_change_disp_values(stock_values: dict, state: int | None = None, blk_left: int | None = None,
+                            blk_right: int | None = None) -> dict:
+  """
+  BluePilot: signal values for the cluster lane-change display (0x4D6 LaneChange_Disp, CAN FD).
+
+  Starts from the camera's last frame so every bit we don't understand passes through (byte 6 differs by
+  model: 0x10 on the F-150, 0x00 on the Mach-E). With no overrides this is the camera's frame unchanged.
+  The state is written to both LaneChgStat_D_Dsply and its copy LaneChgStat2_D_Dsply.
+  See lane_change_ui.py.
+  """
+  values = {s: stock_values[s] for s in LANE_CHANGE_DISP_SIGNALS}
+  if state is not None:
+    values["LaneChgStat_D_Dsply"] = state
+    values["LaneChgStat2_D_Dsply"] = state
+  if blk_left is not None:
+    values["LaneChgBlkLeft_B_Dsply"] = blk_left
+  if blk_right is not None:
+    values["LaneChgBlkRight_B_Dsply"] = blk_right
+  return values
+
+
+def create_lane_change_ui_msg(packer, CAN, values: dict):
+  """BluePilot: the cluster lane-change display (0x4D6) from lane_change_disp_values()."""
+  return packer.make_can_msg("LaneChange_Disp", CAN.main, values)
+
+
 def create_button_msg(packer, bus: int, stock_values: dict, cancel=False, resume=False,
                       tja_toggle=False, icbm_button=None):
   """

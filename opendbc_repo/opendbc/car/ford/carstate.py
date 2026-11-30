@@ -21,6 +21,10 @@ class CarState(CarStateBase, MadsCarState, CarStateExt):
     CarStateExt.__init__(self, CP, CP_SP)
     can_define = CANDefine(DBC[CP.carFingerprint][Bus.pt])
     self.params = Params()
+    # BluePilot: cluster lane-change display (0x4D6), filled in update() on CAN FD
+    self.lane_change_disp_stock_values = {}
+    self.lane_change_disp_seen = False
+    # End BluePilot
 
     if CP.transmissionType == TransmissionType.automatic:
       if CP.flags & FordFlags.CANFD:
@@ -157,6 +161,11 @@ class CarState(CarStateBase, MadsCarState, CarStateExt):
     # Stock values from IPMA so that we can retain some stock functionality
     self.acc_tja_status_stock_values = cp_cam.vl["ACCDATA_3"]
     self.lkas_status_stock_values = cp_cam.vl["IPMA_Data"]
+    # BluePilot: the camera's cluster lane-change display (0x4D6), relayed or rewritten by HudExt (CAN FD only)
+    if self.CP.flags & FordFlags.CANFD:
+      self.lane_change_disp_stock_values = cp_cam.vl["LaneChange_Disp"]
+      self.lane_change_disp_seen = cp_cam.ts_nanos["LaneChange_Disp"]["LaneChgStat_D_Dsply"] > 0
+    # End BluePilot
 
     MadsCarState.update_mads(self, ret, can_parsers)
     CarStateExt.update(self, ret, ret_sp, can_parsers)
@@ -267,6 +276,10 @@ class CarState(CarStateBase, MadsCarState, CarStateExt):
       cam_messages += [
         ("Traffic_RecognitnData", 1),
         ("IPMA_Data2", 1),
+        # BluePilot: cluster lane-change display (1 Hz + on change). Non-critical (nan) so a camera that
+        # never sends it can't invalidate carState; HudExt sends nothing until a frame has been seen.
+        ("LaneChange_Disp", float('nan')),
+        # End BluePilot
       ]
     else:
       # BluePilot: Q3 Ford IPMA also broadcasts TSR speed limit on the camera bus.
