@@ -100,6 +100,7 @@ class BluePilotLayout(Widget):
       ("custom_profile_curv", self._custom_profile),
       ("enable_lane_positioning_ang", self._enable_lane_positioning_ang),
       ("BPHighwaySmoothing", self._highway_smoothing),
+      ("BPLaneNudge", self._lane_nudge),
       ("disable_BP_lat_UI", self._disable_BP_lat),
       ("disable_BP_long_UI", self._disable_BP_long),
       ("disable_downhill_comp_UI", self._disable_dowhill_comp),
@@ -594,6 +595,15 @@ class BluePilotLayout(Widget):
       callback=lambda state: self._toggle_callback(state, "BPHighwaySmoothing"),
       icon="chffr_wheel.png"
     )
+    # BluePilot: in-lane nudge away from large vehicles (bluepilot/selfdrive/controls/radar/lane_nudge.py)
+    self._lane_nudge = toggle_item(
+      lambda: tr("Move Over for Trucks"),
+      lambda: tr("Above 45 mph, shift up to 30 cm toward the clear side of the lane while passing a truck or other long " +
+                 "vehicle in the next lane, like BlueCruise. Needs Full Radar Tracking and Blendful; CAN-FD Fords only."),
+      initial_state=self._safe_get_bool(self._params, "BPLaneNudge"),
+      callback=lambda state: self._toggle_callback(state, "BPLaneNudge"),
+      icon="chffr_wheel.png"
+    )
     self._highway_smoothing_gain = float_control_item(
       lambda: tr("Highway Smoothing Strength"),
       lambda: tr("0.1 = strongest smoothing, 1.0 = none. Start at 0.7 and lower it if the weave remains."),
@@ -769,6 +779,7 @@ class BluePilotLayout(Widget):
       self._high_speed_dampening,
       self._highway_smoothing,
       self._highway_smoothing_gain,
+      self._lane_nudge,
       self._lane_change_factor_high_ang,
       self._enable_lane_positioning_ang,
       self._custom_path_offset_ang,

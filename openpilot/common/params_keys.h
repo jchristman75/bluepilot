@@ -360,6 +360,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"BPFollowTimeStandard", {PERSISTENT | BACKUP, FLOAT, "1.25"}},  // BluePilot: follow time in seconds for the standard driving personality, 1.0-1.75 (stock 1.45) (follow_time_bp.py)
     {"BPLaneChangeCloseGap", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: shorter follow gap while signaling out of the lane (lane_change_gap_bp.py)
     {"BPRawRadar", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: raw Delphi MRR radar for CAN-FD Fords (bluepilot/selfdrive/controls/radar)
+    {"BPLaneNudge", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: move away from large vehicles in the next lane (lane_nudge.py, needs BPRawRadar + Blendful)
     {"BPCarGps", {PERSISTENT | BACKUP, BOOL, "1"}},  // BluePilot: the car's own GPS stands in for a u-blox without a fix (bluepilot/system/car_gps_bp.py)
     {"FordPrefEnableDebugLogs", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: bp_logger also forwards to cloudlog
     {"BPPortalCrashCount", {PERSISTENT, INT, "0"}},  // BluePilot: portal restart tracking (backend/core/lifecycle.py)

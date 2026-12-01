@@ -100,6 +100,7 @@ _services: dict[str, tuple] = {
   # BluePilot: controllerStateBP (lateral uncertainty) + carStateBP (hybrid drive)
   "controllerStateBP": (True, 100., 10),
   "carStateBP": (True, 100., 10),
+  "laneNudgeBP": (True, 20., 10),  # BluePilot: in-lane nudge (radard_bp)
 
   # debug
   "uiDebug": (True, 0., 1),

@@ -33,6 +33,8 @@ FIRST_ADDR = 0x120
 FRAME_BYTES = 64
 
 _FIELDS = ('VALID_LEVEL', 'SCAN_INDEX_2LSB', 'RANGE', 'AZIMUTH', 'RANGE_RATE')
+# radar cross-section (dBsm): tells trucks from cars for the in-lane nudge (lane_nudge.py)
+EXTRA_FIELDS = ('AMPLITUDE',)
 
 
 class MrrDecoder:
@@ -42,11 +44,11 @@ class MrrDecoder:
   field, which is a run of `size` consecutive bits in the MSB-first bit stream starting at
   byte*8 + 7 - msb%8 (the same bits opendbc's Signal.get_raw_value reads)."""
 
-  def __init__(self):
+  def __init__(self, fields: tuple[str, ...] = _FIELDS):
     dbc = DBC('FORD_CADS_64')
     slots = [(i, j) for i in range(1, N_MSGS + 1) for j in range(1, (POINTS_PER_MSG if i < N_MSGS else LAST_MSG_POINTS) + 1)]
     self.fields = {}
-    for f in _FIELDS:
+    for f in fields:
       rows, pos = [], []
       size = factor = offset = None
       for i, j in slots:
@@ -69,6 +71,20 @@ class MrrDecoder:
 
 
 @dataclass
+class SideTrack:
+  """A confirmed track with what the in-lane nudge needs (lane_nudge.py). y is radar frame (left
+  positive); y_near is the merged detection closest to our centerline (the side of a vehicle we see once
+  it is beside us); amp is the filtered peak radar cross-section (dBsm)."""
+  trackId: int
+  dRel: float
+  yRel: float
+  vRel: float
+  yNear: float
+  amp: float
+  age: int
+
+
+@dataclass
 class RawTrack:
   """What radard needs from a radar point (duck-types structs.RadarData.RadarPoint)."""
   trackId: int
@@ -85,12 +101,13 @@ class MrrTracker:
   MERGE_D, MERGE_Y, MERGE_V = 2.5, 1.5, 1.0     # detections of one object within one scan
   GATE_D, GATE_D_FRAC, GATE_Y, GATE_V = 3.0, 0.03, 1.5, 1.5   # scan-to-track association
   ALPHA_D, ALPHA_Y, ALPHA_V = 0.5, 0.3, 0.3
+  ALPHA_AMP = 0.2
   CONFIRM_HITS, CONFIRM_WINDOW = 6, 10
   MAX_MISSES = 10
 
   def __init__(self, bus: int):
     self.bus = bus
-    self.decoder = MrrDecoder()
+    self.decoder = MrrDecoder(_FIELDS + EXTRA_FIELDS)
     self.frames = np.zeros((N_MSGS, FRAME_BYTES), dtype=np.uint8)  # latest frame per MRR_Detection message
     self.trigger = FIRST_ADDR + N_MSGS - 1                            # the last message closes a scan
     # track state, one row per track: d, y, v
@@ -99,34 +116,41 @@ class MrrTracker:
     self.hits = np.zeros((0, self.CONFIRM_WINDOW), dtype=bool)
     self.misses = np.zeros(0, dtype=np.int64)
     self.confirmed = np.zeros(0, dtype=bool)
+    # nudge extras per track: y_near, amp, age (scans)
+    self.extra = np.zeros((0, 3))
     self.next_id = RAW_ID_BASE
     self.tracks: list[RawTrack] = []
+    self.side_tracks: list[SideTrack] = []
 
   def reset(self):
     self.__init__(self.bus)
 
   # ---- parsing ----
   def detections(self) -> np.ndarray:
-    """(N, 3) [d, y, rangeRate] of this scan's valid detections inside the field kept."""
+    """(N, 4) [d, y, rangeRate, amplitude] of this scan's valid detections inside the field kept."""
     v = self.decoder.decode(self.frames)
     ok = (v['VALID_LEVEL'] > 0) & (v['SCAN_INDEX_2LSB'] == v['SCAN_INDEX_2LSB'][0])
     if not ok.any():
-      return np.zeros((0, 3))
-    r, az, rr = v['RANGE'][ok], v['AZIMUTH'][ok], v['RANGE_RATE'][ok]
-    # same lateral convention as the DELPHI_MRR_64 parser (matches radard's left-positive yRel on the Mach-E)
+      return np.zeros((0, 4))
+    r, az, rr, amp = v['RANGE'][ok], v['AZIMUTH'][ok], v['RANGE_RATE'][ok], v['AMPLITUDE'][ok]
+    # same lateral convention as the DELPHI_MRR_64 parser (matches radard's left-positive yRel on the Mach-E;
+    # checked again 2026-12-01 against which blind-spot light comes on after we pass a vehicle)
     d, y = np.cos(az) * r, np.sin(az) * r
     keep = (d > self.MIN_D) & (d < self.MAX_D) & (np.abs(y) < self.MAX_Y)
-    return np.stack([d[keep], y[keep], rr[keep]], axis=1)
+    return np.stack([d[keep], y[keep], rr[keep], amp[keep]], axis=1)
 
   # ---- tracking ----
   def objects(self, dets: np.ndarray) -> np.ndarray:
-    """Merge detections that belong to one object (greedy, nearest range first) -> (M, 3) centroids."""
+    """Merge detections that belong to one object (greedy, nearest range first) -> (M, 5) rows of
+    [mean d, mean y, mean range rate, y of the detection nearest our centerline, peak amplitude]."""
     if len(dets) == 0:
-      return dets
+      return np.zeros((0, 5))
+    if dets.shape[1] == 3:  # no amplitude (tests / old callers)
+      dets = np.column_stack([dets, np.zeros(len(dets))])
     # plain Python: ~90 detections, and per-step numpy calls cost more than the arithmetic
     md, my, mv = self.MERGE_D, self.MERGE_Y, self.MERGE_V
-    objs: list[list[float]] = []   # [sum_d, sum_y, sum_v, count, mean_d, mean_y, mean_v]
-    for d, y, v in sorted(dets.tolist()):
+    objs: list[list[float]] = []   # [sum_d, sum_y, sum_v, count, mean_d, mean_y, mean_v, y_near, amp_max]
+    for d, y, v, a in sorted(dets.tolist()):
       for o in objs:
         if abs(d - o[4]) < md and abs(y - o[5]) < my and abs(v - o[6]) < mv:
           o[0] += d
@@ -134,10 +158,13 @@ class MrrTracker:
           o[2] += v
           o[3] += 1
           o[4], o[5], o[6] = o[0] / o[3], o[1] / o[3], o[2] / o[3]
+          if abs(y) < abs(o[7]):
+            o[7] = y
+          o[8] = max(o[8], a)
           break
       else:
-        objs.append([d, y, v, 1, d, y, v])
-    return np.array([o[4:7] for o in objs]).reshape(-1, 3)
+        objs.append([d, y, v, 1, d, y, v, y, a])
+    return np.array([o[4:9] for o in objs]).reshape(-1, 5)
 
   def step(self, objs: np.ndarray) -> None:
     nt = len(self.state)
@@ -162,12 +189,19 @@ class MrrTracker:
           used_obj[o] = True
     hit = assigned_obj >= 0
     new_state = pred
+    extra = self.extra.copy()
+    extra[:, 2] += 1
     if hit.any():
       z = objs[assigned_obj[hit]]
       p = pred[hit]
       new_state[hit, 0] = p[:, 0] + self.ALPHA_D * (z[:, 0] - p[:, 0])
       new_state[hit, 1] = p[:, 1] + self.ALPHA_Y * (z[:, 1] - p[:, 1])
       new_state[hit, 2] = p[:, 2] + self.ALPHA_V * (z[:, 2] - p[:, 2])
+      if z.shape[1] >= 5:
+        e = extra[hit]
+        extra[hit, 0] = e[:, 0] + self.ALPHA_Y * (z[:, 3] - e[:, 0])
+        extra[hit, 1] = e[:, 1] + self.ALPHA_AMP * (z[:, 4] - e[:, 1])
+    self.extra = extra
     self.hits = np.concatenate([self.hits[:, 1:], hit[:, None]], axis=1) if nt else self.hits
     self.misses = np.where(hit, 0, self.misses + 1)
     self.state = new_state
@@ -175,6 +209,7 @@ class MrrTracker:
     alive = self.misses < self.MAX_MISSES
     self.state, self.ids, self.hits = self.state[alive], self.ids[alive], self.hits[alive]
     self.misses, self.confirmed = self.misses[alive], self.confirmed[alive]
+    self.extra = self.extra[alive]
     # unmatched objects start new (unconfirmed) tracks
     new = np.ones(len(objs), dtype=bool)
     if nt and len(objs):
@@ -183,11 +218,18 @@ class MrrTracker:
     if k:
       first = np.zeros((k, self.CONFIRM_WINDOW), dtype=bool)
       first[:, -1] = True
-      self.state = np.concatenate([self.state, objs[new]])
+      self.state = np.concatenate([self.state, objs[new][:, :3]])
       self.ids = np.concatenate([self.ids, np.arange(self.next_id, self.next_id + k)])
       self.hits = np.concatenate([self.hits, first])
       self.misses = np.concatenate([self.misses, np.zeros(k, dtype=np.int64)])
       self.confirmed = np.concatenate([self.confirmed, np.zeros(k, dtype=bool)])
+      o = objs[new]
+      ex = np.zeros((k, 3))
+      if o.shape[1] >= 5:
+        ex[:, 0], ex[:, 1] = o[:, 3], o[:, 4]
+      else:
+        ex[:, 0] = o[:, 1]
+      self.extra = np.concatenate([self.extra, ex])
       self.next_id += k
 
   def update(self, can_packets) -> bool:
@@ -206,4 +248,6 @@ class MrrTracker:
     self.step(self.objects(self.detections()))
     self.tracks = [RawTrack(int(i), float(s[0]), float(s[1]), float(s[2]))
                    for i, s, c in zip(self.ids, self.state, self.confirmed, strict=True) if c]
+    self.side_tracks = [SideTrack(int(i), float(s[0]), float(s[1]), float(s[2]), float(e[0]), float(e[1]), int(e[2]))
+                        for i, s, e, c in zip(self.ids, self.state, self.extra, self.confirmed, strict=True) if c]
     return True

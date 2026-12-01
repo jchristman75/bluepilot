@@ -115,7 +115,9 @@ class LateralCurvExt:
   def __init__(self, CP, CP_SP):
     # SubMaster for model data, live parameters, and selfdrive state
     # lateralDelay is consumed by LateralAngleExt (variable lookup time); harmless for curvature mode.
-    self.sm = messaging.SubMaster(['modelV2', 'vehicleParameters', 'selfdriveState', 'radarState', 'lateralDelay', 'longitudinalPlan'])  # BluePilot: longitudinalPlan for the launch tail (longitudinal_ext)
+    # BluePilot: longitudinalPlan for the launch tail (longitudinal_ext); laneNudgeBP for the cluster shift icon (hud_ext)
+    self.sm = messaging.SubMaster(['modelV2', 'vehicleParameters', 'selfdriveState', 'radarState', 'lateralDelay', 'longitudinalPlan',
+                                   'laneNudgeBP'])
     self.VM = VehicleModel(CP)
     self.model = None
     self.lp = None

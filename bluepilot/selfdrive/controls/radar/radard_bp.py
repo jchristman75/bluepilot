@@ -23,8 +23,10 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.pandad import can_capnp_to_list
 from openpilot.bluepilot.selfdrive.controls.radar.mrr_tracker import MrrTracker
 from openpilot.bluepilot.selfdrive.controls.radar import lead_match
+from openpilot.bluepilot.selfdrive.controls.radar.lane_nudge import LaneNudge, inputs_from_msgs
 
 PARAM = "BPRawRadar"
+NUDGE_PARAM = "BPLaneNudge"
 RAW_RADAR_DELAY = 0.05  # s: one 20 Hz scan; aligns vEgo with the radar measurement in RadarD
 
 
@@ -50,8 +52,12 @@ def main(CP, CP_SP) -> None:
   bus = CanBus(CP).radar
   tracker = MrrTracker(bus)
   can_sock = messaging.sub_sock('can', conflate=False)
-  sm = messaging.SubMaster(['modelV2', 'carState', 'radarTracks'], poll='modelV2')
-  pm = messaging.PubMaster(['radarState'])
+  sm = messaging.SubMaster(['modelV2', 'carState', 'radarTracks', 'carControl', 'modelDataV2SP'], poll='modelV2')
+  pm = messaging.PubMaster(['radarState', 'laneNudgeBP'])
+  params = Params()
+  nudge = LaneNudge()
+  nudge_enabled = False
+  frame = 0
   RD = radard.RadarD(CP, CP_SP, RAW_RADAR_DELAY)
   cloudlog.warning(f"bp radard: raw MRR radar on bus {bus}")
 
@@ -61,3 +67,29 @@ def main(CP, CP_SP) -> None:
       tracker.update([(nanos, [f for f in frames if f[2] == bus])])
     RD.update(sm, merge_points(tracker.tracks, sm['radarTracks']))
     RD.publish(pm)
+
+    # In-lane nudge: always computed (shadow) and published; it only steers when BPLaneNudge and Blendful are on
+    # (modeld reads laneNudgeBP). Never let it take radard down.
+    if frame % 20 == 0:
+      try:
+        nudge_enabled = params.get_bool(NUDGE_PARAM) and params.get_bool("Blendful")
+      except Exception:
+        nudge_enabled = False
+    frame += 1
+    msg = messaging.new_message('laneNudgeBP')
+    msg.valid = sm.all_checks(['modelV2', 'carState'])
+    ln = msg.laneNudgeBP
+    try:
+      o = nudge.update(inputs_from_msgs(sm['carState'], sm['carControl'], sm['modelV2'], sm['modelDataV2SP'],
+                                        tracker.side_tracks))
+      ln.enabled = nudge_enabled
+      ln.offset, ln.target = o.offset, o.target
+      ln.threatSide, ln.state, ln.gate = o.threat_side, o.state, o.gate
+      ln.gapLeft, ln.gapRight = min(o.gap_left, 99.0), min(o.gap_right, 99.0)
+      ln.largeLeft, ln.largeRight, ln.room = o.large_left, o.large_right, o.room
+    except Exception:
+      cloudlog.exception("bp radard: lane nudge failed")
+      nudge = LaneNudge()
+      ln.enabled = False
+      msg.valid = False
+    pm.send('laneNudgeBP', msg)

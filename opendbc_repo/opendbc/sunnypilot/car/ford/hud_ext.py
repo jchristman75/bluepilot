@@ -105,6 +105,8 @@ def compute_dm_msg_values(ss, hud_control, send_hands_free_cluster_msg, main, st
   return tja_msg, tja_warn, hands
 
 
+NUDGE_ICON_M = 0.05  # BluePilot: show the cluster in-lane shift icon while the nudge offset is above this (m)
+
 class HudExt:
   """
   BluePilot HUD/UI control extension for Ford vehicles.
@@ -247,8 +249,9 @@ class HudExt:
 
     The panda blocks the camera's copy of 0x4D6 (check_relay), so we always send one: the camera's frame
     unchanged unless BPLaneChangeCluster is on and openpilot steers, when lane_change_ui.py sets the lane-change
-    state (the in-lane shift / nudge bits always pass through from the camera). Sent at 1 Hz and on any change, as the camera does; nothing until the camera's first frame,
-    so the bits we pass through are always real.
+    state, and unless the BluePilot in-lane nudge is moving the car, when the in-lane shift bits show which way.
+    Sent at 1 Hz and on any change, as the camera does; nothing until the camera's first frame, so the bits we pass
+    through are always real.
     """
     if not (CP.flags & FordFlags.CANFD) or not CS.lane_change_disp_seen:
       return []
@@ -262,8 +265,15 @@ class HudExt:
     else:
       self.lane_change_disp.reset()
 
-    # In-lane shift (nudge) bits pass through from the camera; reserved for a future nudge feature.
-    values = fordcan_ext.lane_change_disp_values(CS.lane_change_disp_stock_values, state)
+    # In-lane shift (nudge) bits: the camera's, unless the BluePilot in-lane nudge is on and moving the car
+    # (laneNudgeBP from radard_bp; offset left-positive): then the icon shows the car shifted the way we move.
+    shift_left = shift_right = None
+    sm = getattr(self, "sm", None)
+    if CC.latActive and sm is not None and getattr(sm, 'seen', {}).get('laneNudgeBP', False):
+      ln = sm['laneNudgeBP']
+      if ln.enabled and sm.alive['laneNudgeBP'] and abs(ln.offset) > NUDGE_ICON_M:
+        shift_left, shift_right = int(ln.offset > 0), int(ln.offset < 0)
+    values = fordcan_ext.lane_change_disp_values(CS.lane_change_disp_stock_values, state, shift_left, shift_right)
     if (frame % CarControllerParams.LKAS_UI_STEP) == 0 or values != self.lane_change_disp_last:
       self.lane_change_disp_last = values
       return [fordcan_ext.create_lane_change_ui_msg(packer, CAN, values)]
