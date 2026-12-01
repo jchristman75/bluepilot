@@ -48,14 +48,15 @@ class TestLayout(unittest.TestCase):
       self.assertEqual((dat[3], dat[7]), (b3, b7))
       self.assertEqual(dat[:3] + dat[4:7], bytes.fromhex('0000a6004000'))  # Mach-E bytes kept (byte 6 = 00)
 
-  def test_block_bits(self):
+  def test_in_lane_shift_bits(self):
+    """Byte 1 bit 0 = in-lane shift (nudge) left, bit 1 = right (road test 2026-12-01); kept for a nudge feature."""
     packer = CANPacker(DBC)
     can = SimpleNamespace(main=0)
     stock = parse(MACHE_FRAMES)[0]
     dat = lambda l, r: fordcan_ext.create_lane_change_ui_msg(packer, can, fordcan_ext.lane_change_disp_values(stock, 4, l, r))[1]
     self.assertEqual(dat(1, 0)[1], 0x01)
     self.assertEqual(dat(0, 1)[1], 0x02)
-    self.assertEqual(dat(1, 1)[1], 0x03)  # what stock sent in the long curve
+    self.assertEqual(dat(1, 1)[1], 0x03)  # what stock sent in the long curve (meaning unknown)
 
 
 class TestStateMapping(unittest.TestCase):
@@ -74,15 +75,15 @@ class TestStateMapping(unittest.TestCase):
     d = LaneChangeDisplay()
     seq = [('off', 'none')] * 3 + [('preLaneChange', 'right')] * 3 + [('laneChangeStarting', 'right')] * 3 + \
           [('laneChangeFinishing', 'right')] * 3 + [('off', 'none')] * (CLEAR_FRAMES + 2)
-    out = [d.update(s, dr, HIGHWAY, False, False)[0] for s, dr in seq]
+    out = [d.update(s, dr, HIGHWAY) for s, dr in seq]
     self.assertEqual(out, [4] * 3 + [6] * 3 + [8] * 6 + [0] * CLEAR_FRAMES + [4] * 2)
 
   def test_speed_hysteresis(self):
     d = LaneChangeDisplay()
-    self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.1, False, False)[0], 0)
-    self.assertEqual(d.update('off', 'none', MIN_SPEED, False, False)[0], 4)
-    self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.3, False, False)[0], 4)
-    self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.5, False, False)[0], 0)
+    self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.1), 0)
+    self.assertEqual(d.update('off', 'none', MIN_SPEED), 4)
+    self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.3), 4)
+    self.assertEqual(d.update('off', 'none', MIN_SPEED - 0.5), 0)
 
   def test_pause_lane_change_under_speed_setting(self):
     """BlinkerPauseLaneChange + BlinkerMinLateralControlSpeed (43 mph on the Mach-E) raise the threshold."""
@@ -92,16 +93,14 @@ class TestStateMapping(unittest.TestCase):
     self.assertEqual(lane_change_min_speed(True, 10, False), MIN_SPEED)  # never below openpilot's own minimum
     d = LaneChangeDisplay()
     v43 = lane_change_min_speed(True, 43, False)
-    self.assertEqual(d.update('off', 'none', 40 * MPH_TO_MS, False, False, v43)[0], 0)
-    self.assertEqual(d.update('off', 'none', 43 * MPH_TO_MS, False, False, v43)[0], 4)
-    self.assertEqual(d.update('off', 'none', 42.5 * MPH_TO_MS, False, False, v43)[0], 4)  # hysteresis
-    self.assertEqual(d.update('off', 'none', 41.5 * MPH_TO_MS, False, False, v43)[0], 0)
+    self.assertEqual(d.update('off', 'none', 40 * MPH_TO_MS, v43), 0)
+    self.assertEqual(d.update('off', 'none', 43 * MPH_TO_MS, v43), 4)
+    self.assertEqual(d.update('off', 'none', 42.5 * MPH_TO_MS, v43), 4)  # hysteresis
+    self.assertEqual(d.update('off', 'none', 41.5 * MPH_TO_MS, v43), 0)
 
-  def test_blindspot_hides_that_side(self):
-    d = LaneChangeDisplay()
-    self.assertEqual(d.update('off', 'none', HIGHWAY, True, False), (4, 1, 0))
-    self.assertEqual(d.update('off', 'none', HIGHWAY, False, True), (4, 0, 1))
-    self.assertEqual(d.update('off', 'none', 5.0, True, True), (0, 0, 0))
+  def test_blindspot_does_not_touch_the_display(self):
+    """The car's state has no say in byte 1 any more; update() returns only the lane-change state."""
+    self.assertEqual(LaneChangeDisplay().update('off', 'none', HIGHWAY), 4)
 
 
 class _Hud(HudExt):
@@ -141,6 +140,11 @@ class TestHudSending(unittest.TestCase):
     sends = self._send(_Hud(True, SimpleNamespace(laneChangeState='preLaneChange', laneChangeDirection='left')),
                        _cs(self.stock), 0, lat_active=False)
     self.assertEqual(sends[0][1].hex(), MACHE_FRAMES[0])
+
+  def test_in_lane_shift_bits_pass_through(self):
+    stock = dict(self.stock, InLaneShiftLeft_B_Dsply=1)
+    sends = self._send(_Hud(True, SimpleNamespace(laneChangeState='off', laneChangeDirection='none')), _cs(stock), 0)
+    self.assertEqual((sends[0][1][1], sends[0][1][3]), (0x01, 4))
 
   def test_lane_change_shown_and_rate(self):
     meta = SimpleNamespace(laneChangeState='off', laneChangeDirection='none')

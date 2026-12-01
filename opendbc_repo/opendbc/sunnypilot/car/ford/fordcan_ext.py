@@ -309,14 +309,14 @@ def create_lkas_ui_msg(packer, CAN: CanBus, main_on: bool, enabled: bool, hands:
 
 
 LANE_CHANGE_DISP_SIGNALS = (
-  "LaneChgPassthru_0", "LaneChgPassthru_1", "LaneChgBlkRight_B_Dsply", "LaneChgBlkLeft_B_Dsply",
+  "LaneChgPassthru_0", "LaneChgPassthru_1", "InLaneShiftRight_B_Dsply", "InLaneShiftLeft_B_Dsply",
   "LaneChgPassthru_2", "LaneChgPassthru_3", "LaneChgStat_D_Dsply", "LaneChgPassthru_4",
   "LaneChgPassthru_7", "LaneChgStat2_D_Dsply", "LaneChgPassthru_8",
 )
 
 
-def lane_change_disp_values(stock_values: dict, state: int | None = None, blk_left: int | None = None,
-                            blk_right: int | None = None) -> dict:
+def lane_change_disp_values(stock_values: dict, state: int | None = None, shift_left: int | None = None,
+                            shift_right: int | None = None) -> dict:
   """
   BluePilot: signal values for the cluster lane-change display (0x4D6 LaneChange_Disp, CAN FD).
 
@@ -329,10 +329,13 @@ def lane_change_disp_values(stock_values: dict, state: int | None = None, blk_le
   if state is not None:
     values["LaneChgStat_D_Dsply"] = state
     values["LaneChgStat2_D_Dsply"] = state
-  if blk_left is not None:
-    values["LaneChgBlkLeft_B_Dsply"] = blk_left
-  if blk_right is not None:
-    values["LaneChgBlkRight_B_Dsply"] = blk_right
+  # In-lane shift ("nudge") indicator, byte 1 bits 0/1: the cluster draws the car shifted left/right in its lane,
+  # as BlueCruise does when it moves over to give a car in the next lane space. Not driven by BluePilot yet
+  # (passed through from the camera); kept for a future in-lane nudge feature. See lane_change_ui.py.
+  if shift_left is not None:
+    values["InLaneShiftLeft_B_Dsply"] = shift_left
+  if shift_right is not None:
+    values["InLaneShiftRight_B_Dsply"] = shift_right
   return values
 
 

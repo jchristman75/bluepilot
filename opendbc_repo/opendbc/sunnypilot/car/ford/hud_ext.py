@@ -246,24 +246,24 @@ class HudExt:
     """Cluster lane-change display (0x4D6, CAN FD only).
 
     The panda blocks the camera's copy of 0x4D6 (check_relay), so we always send one: the camera's frame
-    unchanged unless BPLaneChangeCluster is on and openpilot steers, when lane_change_ui.py sets the state and
-    the arrows. Sent at 1 Hz and on any change, as the camera does; nothing until the camera's first frame,
+    unchanged unless BPLaneChangeCluster is on and openpilot steers, when lane_change_ui.py sets the lane-change
+    state (the in-lane shift / nudge bits always pass through from the camera). Sent at 1 Hz and on any change, as the camera does; nothing until the camera's first frame,
     so the bits we pass through are always real.
     """
     if not (CP.flags & FordFlags.CANFD) or not CS.lane_change_disp_seen:
       return []
 
-    state = blk_left = blk_right = None
+    state = None
     if self.send_lane_change_cluster_msg and CC.latActive:
       meta = self.model.meta if getattr(self, "model", None) is not None else None
       lc_state = str(meta.laneChangeState) if meta is not None else 'off'
       lc_dir = str(meta.laneChangeDirection) if meta is not None else 'none'
-      state, blk_left, blk_right = self.lane_change_disp.update(
-        lc_state, lc_dir, CS.out.vEgo, CS.out.leftBlindspot, CS.out.rightBlindspot, self.lane_change_min_speed)
+      state = self.lane_change_disp.update(lc_state, lc_dir, CS.out.vEgo, self.lane_change_min_speed)
     else:
       self.lane_change_disp.reset()
 
-    values = fordcan_ext.lane_change_disp_values(CS.lane_change_disp_stock_values, state, blk_left, blk_right)
+    # In-lane shift (nudge) bits pass through from the camera; reserved for a future nudge feature.
+    values = fordcan_ext.lane_change_disp_values(CS.lane_change_disp_stock_values, state)
     if (frame % CarControllerParams.LKAS_UI_STEP) == 0 or values != self.lane_change_disp_last:
       self.lane_change_disp_last = values
       return [fordcan_ext.create_lane_change_ui_msg(packer, CAN, values)]

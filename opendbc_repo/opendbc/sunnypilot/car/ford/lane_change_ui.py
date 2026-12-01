@@ -9,10 +9,13 @@ before steering) -> 7/8 left/right changing -> one 0 frame -> 4 about 50 ms late
 (byte 7) always carries the same value one bit higher. While openpilot steers, stock BlueCruise is off and
 the camera sends 0, so the cluster shows nothing.
 
-The arrows are a GUESS. LaneChgBlk{Left,Right}_B_Dsply (byte 1 bits 0/1) were set together while stock
-BlueCruise blocked lane changes in a long curve, so they look like per-side "not available" flags. Which bit
-is which side is unproven; bit 0 = left follows Lane_Assist_Data1's direction (1 left, 2 right). Swap
-BLOCK_BIT_LEFT_IS_BIT0 if the cluster shows it the other way round.
+Byte 1 bits 0/1 (InLaneShiftLeft/Right_B_Dsply) are NOT lane-change availability, as first guessed: they drive
+the in-lane shift ("nudge") indicator, the car drawn shifted left/right in its lane, which BlueCruise shows when it
+moves over to give a car in the next lane space. Road test 2026-12-01 (Mach-E): setting bit 0 for a car on the
+left drew a left nudge, bit 1 for a car on the right a right nudge. Stock set both together during a long curve
+on the F-150 route (meaning of both-set unknown). BluePilot passes them through from the camera for now; they are
+kept in the DBC and fordcan_ext.lane_change_disp_values(shift_left, shift_right) for a future nudge feature
+(shift away from the occupied side: car on the right -> shift_left).
 
 Pure logic on plain values: lane-change states/directions are the names of cereal's log.LaneChangeState /
 log.LaneChangeDirection, so opendbc needs no openpilot imports.
@@ -28,8 +31,6 @@ PENDING = {'left': 5, 'right': 6}
 CHANGING = {'left': 7, 'right': 8}
 CHANGING_STATES = ('laneChangeStarting', 'laneChangeFinishing')
 CLEAR_FRAMES = 5                  # 100 Hz frames of 0 between "changing" and "ready", as stock (~50 ms)
-
-BLOCK_BIT_LEFT_IS_BIT0 = True
 
 
 def display_state(lc_state: str, lc_dir: str, available: bool) -> int:
@@ -61,9 +62,8 @@ class LaneChangeDisplay:
     self.last_state = OFF
     self.clear_frames = 0
 
-  def update(self, lc_state: str, lc_dir: str, v_ego: float, left_blindspot: bool,
-             right_blindspot: bool, min_speed: float = MIN_SPEED) -> tuple[int, int, int]:
-    """Returns (LaneChgStat_D_Dsply, LaneChgBlkLeft_B_Dsply, LaneChgBlkRight_B_Dsply). Call only while
+  def update(self, lc_state: str, lc_dir: str, v_ego: float, min_speed: float = MIN_SPEED) -> int:
+    """Returns LaneChgStat_D_Dsply. Call only while
     openpilot steers (latActive); call reset() otherwise. min_speed (m/s) is where lane changes become
     possible; see lane_change_min_speed()."""
     min_speed = max(min_speed, MIN_SPEED)
@@ -81,10 +81,4 @@ class LaneChangeDisplay:
     if self.clear_frames > 0:
       self.clear_frames -= 1
       state = OFF
-
-    # Arrows (guess): hide a side whose blind spot is occupied; openpilot holds a lane change toward it.
-    blk_left = int(bool(left_blindspot)) if self.available else 0
-    blk_right = int(bool(right_blindspot)) if self.available else 0
-    if not BLOCK_BIT_LEFT_IS_BIT0:
-      blk_left, blk_right = blk_right, blk_left
-    return state, blk_left, blk_right
+    return state
