@@ -99,12 +99,19 @@ FRICTION_RAMP_MAX_REQUEST = -3.0   # m/s^2: a request this deep goes straight th
 # ask for at least LAUNCH_ACCEL, until the car rolls, the planner stops again, or LAUNCH_MAX_FRAMES.
 LAUNCH_ACCEL = 0.6            # m/s^2
 LAUNCH_END_SPEED = 1.0        # m/s: rolling, the planner's own request takes over
-LAUNCH_MAX_FRAMES = 100       # 2 s at 50 Hz
+LAUNCH_MAX_FRAMES = 200       # 4 s at 50 Hz (route 5f5 t=789: the Mach-E sat 1.75 s on +0.6 before it broke away)
 LAUNCH_MIN_REQUEST = 0.1      # only when the planner itself asks to go (the hesitant releases were +0.13..+0.34)...
 LAUNCH_CONFIRM_FRAMES = 5     # ...for 0.1 s, so a one-frame blip at a stop doesn't launch
 LAUNCH_HELD_SPEED = 0.1       # m/s: "stopped" for arming
 LAUNCH_LEAD_MIN_GAP = 8.0     # m: no boost toward a stopped/slow car this close
 LAUNCH_LEAD_SLOW = 1.0        # m/s
+# Launch tail. Breaking away from a hold jumps to ~1.3 m/s^2 (stiction), far above the planner's +0.2, so controlsd's
+# PID swings negative (-0.1..-0.4) while the planner still asks for +0.2: the brake flag came on at 1-2 mph, the car
+# slowed to a crawl, a brake-switch blip disengaged long (route 5f5 t=789-793). For a few seconds after a launch,
+# while rolling slowly, the request never goes below what the planner itself asks (and never below 0 when it asks to go).
+LAUNCH_TAIL_FRAMES = 150      # 3 s
+LAUNCH_TAIL_SPEED = 2.0       # m/s
+LAUNCH_TAIL_LEAD_GAP = 15.0   # m: a lead this close and closing gets the PID's request, not the floor
 
 # How much of the pack's reported charge-power limit regen is assumed to use. Measured on manual lift-offs
 # (routes 568-56e): braking power incl. drag is 93-100% of the limit at 45-78 mph, so 0.95 with the 2300 kg mass in
@@ -260,6 +267,7 @@ class LongitudinalExt:
     self.launch_armed = False
     self.launch_frames_left = 0
     self.launch_request_frames = 0
+    self.launch_tail_frames = 0
 
     # Toggles (updated from Params each frame)
     self.disable_BP_long_UI = False
@@ -335,24 +343,37 @@ class LongitudinalExt:
                (lead is None or v_lead_mph > 40.0))
     return bp_accel, bp_gas, applied
 
+  def _plan_accel(self):
+    """The planner's own accel target (longitudinalPlan.aTarget), or None when it is not available."""
+    try:
+      if self.sm.valid.get('longitudinalPlan', False):
+        return float(self.sm['longitudinalPlan'].aTarget)
+    except (KeyError, AttributeError):
+      pass
+    return None
+
   def _launch_boost(self, CC, CS, accel, gas, stopping):
-    """Launch from a stop: at least LAUNCH_ACCEL until the car rolls (see LAUNCH_ACCEL). Returns (accel, gas).
+    """Launch from a stop: at least LAUNCH_ACCEL until the car rolls (see LAUNCH_ACCEL), then a short tail that keeps
+    the PID's breakaway overshoot from braking (see LAUNCH_TAIL_FRAMES). Returns (accel, gas).
 
     Decides on the planner's raw request (CC.actuators.accel), not `accel`: the carcontroller rate-limits
     `accel` downward from what was last sent, so after a 0.6 boost it stays positive for a while even when
     the planner already asks to stop, and the boost would keep itself going."""
     v_ego = CS.out.vEgo
     request = float(CC.actuators.accel)
+    plan = self._plan_accel()
     if not (CC.longActive and self.launch_boost_UI) or CS.out.gasPressed or CS.out.brakePressed:
       self.launch_armed = False
       self.launch_frames_left = 0
       self.launch_request_frames = 0
+      self.launch_tail_frames = 0
       return accel, gas
     if stopping:
       # held at a stop: arm; the planner stopping again also ends a launch in progress
       self.launch_armed = v_ego < LAUNCH_HELD_SPEED
       self.launch_frames_left = 0
       self.launch_request_frames = 0
+      self.launch_tail_frames = 0
       return accel, gas
     self.launch_request_frames = self.launch_request_frames + 1 if request > LAUNCH_MIN_REQUEST else 0
     if self.launch_armed and self.launch_request_frames >= LAUNCH_CONFIRM_FRAMES:
@@ -361,11 +382,28 @@ class LongitudinalExt:
       blocked = lead is not None and lead.d_rel < LAUNCH_LEAD_MIN_GAP and lead.v_lead < LAUNCH_LEAD_SLOW
       self.launch_frames_left = 0 if blocked else LAUNCH_MAX_FRAMES
     if self.launch_frames_left > 0:
-      if v_ego >= LAUNCH_END_SPEED or request <= 0.0:
+      # the planner asking to brake or hold ends it; once the car is moving the PID output alone (it swings negative
+      # on the breakaway jump) is not that signal, so use the planner's own target when we have it
+      wants_go = (plan if plan is not None else request) > 0.0
+      if v_ego >= LAUNCH_END_SPEED or not wants_go:
         self.launch_frames_left = 0
+        if v_ego >= LAUNCH_END_SPEED and wants_go:
+          self.launch_tail_frames = LAUNCH_TAIL_FRAMES
       else:
         self.launch_frames_left -= 1
+        if self.launch_frames_left == 0:
+          self.launch_tail_frames = LAUNCH_TAIL_FRAMES
         accel, gas = max(accel, LAUNCH_ACCEL), max(gas, LAUNCH_ACCEL)
+        return accel, gas
+    if self.launch_tail_frames > 0:
+      self.launch_tail_frames -= 1
+      if plan is None or plan <= 0.0 or v_ego >= LAUNCH_TAIL_SPEED:
+        self.launch_tail_frames = 0
+      else:
+        lead = self._read_lead()
+        closing = lead is not None and lead.v_rel < -0.3 and lead.d_rel < LAUNCH_TAIL_LEAD_GAP
+        if not closing:
+          accel, gas = max(accel, 0.0), max(gas, 0.0)
     return accel, gas
 
   def _lead_urgent(self):

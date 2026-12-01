@@ -691,3 +691,98 @@ def test_no_ramp_when_regen_blend_is_off():
   c = Ctrl(regen=False)
   r = _step_a(c, -2.0, -0.5)
   assert r.brake_actuate and r.accel == -2.0
+
+
+# ---- launch hand-off (route 5f5 t=789-793, 14:47:37): the car broke away after 1.75 s on the boost, jumped to 1.3 m/s^2,
+#      controlsd's PID went negative against the planner's +0.2 and the friction brakes came back on while rolling ----
+
+from opendbc.sunnypilot.car.ford.longitudinal_ext import LAUNCH_TAIL_FRAMES, LAUNCH_TAIL_SPEED  # noqa: E402
+
+
+def _plan(c, a_target):
+  c.sm['longitudinalPlan'] = SimpleNamespace(aTarget=a_target)
+  c.sm.valid['longitudinalPlan'] = True
+
+
+def _launched(c, plan=0.2):
+  """Hold, release and boost until the car is just rolling (boost still on)."""
+  _hold_at_stop(c)
+  _plan(c, plan)
+  _release(c, plan)
+  assert c.launch_frames_left > 0
+  return c
+
+
+def _pid(c, raw_request, v_ego, plan=0.2, accel=None):
+  """One scan where the planner asks `plan` but controlsd's PID outputs `raw_request` (and the rate limiter lags)."""
+  _plan(c, plan)
+  a = raw_request if accel is None else accel
+  return c.update(cc(True, raw_request), cs(v_ego, a_ego=1.2), a, a, 0.0, v_ego * 2.23694, False, 0.0)
+
+
+def test_boost_survives_the_pid_swinging_negative_after_breakaway():
+  c = _launched(Ctrl(regen=True))
+  r = _pid(c, -0.4, v_ego=0.4)                          # rolling slowly, PID negative, planner still +0.2
+  assert r.accel == pytest.approx(LAUNCH_ACCEL) and not r.brake_actuate
+  assert c.launch_frames_left > 0
+
+
+def test_boost_still_ends_when_the_planner_itself_stops_asking_to_go():
+  c = _launched(Ctrl(regen=True))
+  r = _pid(c, -0.4, v_ego=0.4, plan=-0.3)
+  assert c.launch_frames_left == 0 and r.accel == pytest.approx(-0.3 - 0.1) or r.accel < 0
+
+
+def test_boost_waits_long_enough_for_a_slow_breakaway():
+  c = _launched(Ctrl(regen=True))
+  for _ in range(LAUNCH_MAX_FRAMES - LAUNCH_CONFIRM_FRAMES - 5):
+    r = _pid(c, 0.2, v_ego=0.0)
+  assert r.accel == pytest.approx(LAUNCH_ACCEL)         # was 2 s before; 5f5 took 1.75 s to move
+
+
+def test_tail_keeps_the_pid_overshoot_from_braking():
+  c = _launched(Ctrl(regen=True))
+  _pid(c, 0.2, v_ego=LAUNCH_END_SPEED + 0.1)            # boost ends, tail starts
+  assert c.launch_tail_frames > 0
+  for v in (1.2, 1.4, 1.6):
+    r = _pid(c, -0.42, v_ego=v)                         # the PID swing from the log
+    assert not r.brake_actuate and r.accel >= 0.0 and r.gas >= 0.0
+
+
+def test_tail_does_not_override_a_planner_that_brakes():
+  c = _launched(Ctrl(regen=True))
+  _pid(c, 0.2, v_ego=LAUNCH_END_SPEED + 0.1)
+  r = _pid(c, -0.8, v_ego=1.3, plan=-0.5)
+  assert r.accel < 0 and c.launch_tail_frames == 0
+
+
+def test_tail_does_not_hold_back_braking_for_a_closing_lead():
+  c = _launched(Ctrl(regen=True, lead=SimpleNamespace(present=True, dRel=12.0, vRel=-1.0, vLead=0.3)))
+  _pid(c, 0.2, v_ego=LAUNCH_END_SPEED + 0.1)
+  r = _pid(c, -0.9, v_ego=1.3)
+  assert r.accel < -0.5
+
+
+def test_tail_ends_by_speed_and_by_time():
+  c = _launched(Ctrl(regen=True))
+  _pid(c, 0.2, v_ego=LAUNCH_END_SPEED + 0.1)
+  _pid(c, -0.4, v_ego=LAUNCH_TAIL_SPEED + 0.1)
+  assert c.launch_tail_frames == 0
+  c = _launched(Ctrl(regen=True))
+  _pid(c, 0.2, v_ego=LAUNCH_END_SPEED + 0.1)
+  for _ in range(LAUNCH_TAIL_FRAMES + 2):
+    r = _pid(c, -0.4, v_ego=1.5)
+  assert r.accel == pytest.approx(-0.4)
+
+
+def test_no_tail_without_the_plan_or_with_the_toggle_off():
+  c = Ctrl(regen=True)
+  _hold_at_stop(c)
+  _release(c, 0.2)
+  r = step(c, -0.4, v_ego=1.3)                          # no longitudinalPlan available: stock behavior
+  assert c.launch_tail_frames == 0 and r.accel == pytest.approx(-0.4)
+  c = Ctrl(regen=True)
+  c.launch_boost_UI = False
+  c.launch_tail_frames = 50
+  _plan(c, 0.2)
+  assert _pid(c, -0.4, v_ego=1.3).accel == pytest.approx(-0.4)
