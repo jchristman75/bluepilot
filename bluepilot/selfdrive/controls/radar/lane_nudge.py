@@ -28,6 +28,11 @@ RADAR_TO_CAMERA = 1.52           # m, model x = radar dRel + this (same as radar
 MIN_V_ABS = 5.0                  # m/s, ignore stationary clutter and oncoming traffic (absolute speed)
 MIN_V_ABS_FRAC = 0.3             # ... and anything slower than this fraction of our speed
 MAX_D = 35.0                     # m ahead of the radar
+# Guardrail / barrier ghosts: the radar reports reflections of moving traffic off a barrier as moving targets
+# just behind it (route 5f6: 3 of 7 highway "vehicles", 0.7-1.5 m outside the model road edge; real cars 3-5 m
+# inside). Ignore returns more than EDGE_MARGIN outside the road edge, unless the model is unsure of the edge.
+EDGE_MARGIN = 0.3                # m
+EDGE_MAX_STD = 1.0               # m, roadEdgeStds above this: don't trust the edge, keep the return
 CHAIN_GAP = 7.0                  # m, returns of one vehicle are closer than this along its side
 CHAIN_DV = 1.5                   # m/s
 CHAIN_DCG = 1.0                  # m
@@ -92,6 +97,7 @@ class Inputs:
   lat_active: bool
   lane_change: bool                  # laneChangeState != off
   blendful_trust: float
+  edge_stds: tuple[float, float] = (0.0, 0.0)   # roadEdgeStds[0], [1] (m)
 
 
 def inputs_from_msgs(cs, cc, md, mdsp, tracks) -> Inputs:
@@ -114,7 +120,8 @@ def inputs_from_msgs(cs, cc, md, mdsp, tracks) -> Inputs:
     left_blindspot=bool(cs.leftBlindspot), right_blindspot=bool(cs.rightBlindspot),
     left_blinker=bool(cs.leftBlinker), right_blinker=bool(cs.rightBlinker),
     steering_pressed=bool(cs.steeringPressed), lat_active=bool(cc.latActive) if cc is not None else False,
-    lane_change=lane_change, blendful_trust=float(mdsp.blendfulTrust) if mdsp is not None else 0.0)
+    lane_change=lane_change, blendful_trust=float(mdsp.blendfulTrust) if mdsp is not None else 0.0,
+    edge_stds=(float(list(md.roadEdgeStds)[0]), float(list(md.roadEdgeStds)[1])) if len(md.roadEdgeStds) >= 2 else (9.0, 9.0))
 
 
 @dataclass
@@ -176,6 +183,13 @@ class LaneNudge:
         side, cg, ng = 1, ll - y, ll - yn
       if not (-0.3 <= cg <= lw + 0.5):
         continue
+      # behind a guardrail / barrier: beyond the model road edge on that side
+      if side == 2 and inp.edge_stds[1] < EDGE_MAX_STD and len(inp.right_edge) == len(inp.line_x):
+        if y - float(np.interp(x, inp.line_x, inp.right_edge)) > EDGE_MARGIN:
+          continue
+      if side == 1 and inp.edge_stds[0] < EDGE_MAX_STD and len(inp.left_edge) == len(inp.line_x):
+        if float(np.interp(x, inp.line_x, inp.left_edge)) - y > EDGE_MARGIN:
+          continue
       pts[side].append((tr.dRel, cg, ng, inp.v_ego + tr.vRel, tr.vRel, tr.trackId))
       if cg <= lw:
         occupied[side] = True

@@ -111,3 +111,31 @@ def test_model_already_moving_over_counts():
   out = run(p, 8.0, tracks=truck('right', gap=0.0), plan_y=np.full(33, -0.2))   # model already 0.2 m left
   # ~0.2 m less (the usual-spot filter learns a little during the 1 s before the threat is confirmed)
   assert CAP_LARGE - 0.23 < out[-1].offset < CAP_LARGE - 0.17
+
+
+def ghost(side='right', gap=0.5, beyond_edge=1.0, lane_w=3.6, tid=700):
+  """A barrier reflection: long and moving, but BEYOND_EDGE outside the road edge (edge = lane_w/2 + 3.6 in inp())."""
+  s = 1.0 if side == 'right' else -1.0
+  y = lane_w / 2 + 3.6 + beyond_edge
+  return [SideTrack(tid + i, 2.0 + 3.0 * i, -s * y, -2.0, -s * y, 0.0, 50) for i in range(6)]
+
+
+def test_guardrail_ghosts_are_ignored():
+  # a 'truck-like' chain right next to our line would nudge...
+  assert run(LaneNudge(), 6.0, tracks=truck('right', gap=0.3))[-1].offset > 0.2
+  # ...and still does with the road edge right at the shoulder (side returns 0.1 m outside it: within the margin)...
+  near_edge = {'right_edge': np.full(33, 1.8 + 0.3)}
+  assert run(LaneNudge(), 6.0, tracks=truck('right', gap=0.3), **near_edge)[-1].offset > 0.2
+  # ...but a chain well beyond the road edge (behind a barrier) never counts
+  out = run(LaneNudge(), 6.0, tracks=ghost('right', beyond_edge=0.7))
+  assert out[-1].offset == 0.0 and out[-1].gap_right == 99.0
+
+
+def test_ghost_on_the_far_side_does_not_block():
+  out = run(LaneNudge(), 6.0, tracks=truck('left', gap=0.3) + ghost('right', beyond_edge=0.7))
+  assert out[-1].offset < -0.2   # moves right despite the barrier reflection on the right
+
+
+def test_unsure_road_edge_keeps_the_return():
+  edge = {'right_edge': np.full(33, 1.8 + 0.2), 'edge_stds': (0.1, 2.0)}
+  assert run(LaneNudge(), 6.0, tracks=truck('right', gap=0.3), **edge)[-1].offset > 0.2
