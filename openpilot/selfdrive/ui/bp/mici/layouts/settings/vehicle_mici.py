@@ -18,6 +18,8 @@ class VehicleLayoutMici(NavScroller):
 
     self.show_hands_free_ui = BigParamControlBP("Show BlueCruise UI on Cluster", "send_hands_free_cluster_msg")
     self.lane_change_cluster = BigParamControlBP("Show Lane Changes on Cluster", "BPLaneChangeCluster")
+    # only used with the BlueCruise cluster UI (hud_ext.update_hud_params)
+    self.lane_change_cluster.set_enabled(lambda: self._params.get_bool("send_hands_free_cluster_msg"))
     self.car_gps = BigParamControlBP("Use the Car's GPS", "BPCarGps")  # fallback for the comma's GPS (car_gps_bp.py)
     # Init-time param (read once at car init, mirrored into panda safety); takes effect after restart.
     # FORD_EDGE_MK2's pinion sensor only reports a relative angle -- the safety/control

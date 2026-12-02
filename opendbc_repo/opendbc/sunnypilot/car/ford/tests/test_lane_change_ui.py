@@ -159,3 +159,29 @@ class TestHudSending(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class _Params:
+  def __init__(self, **vals):
+    self.vals = vals
+
+  def get_bool(self, k):
+    return bool(self.vals.get(k, False))
+
+  def get(self, k, return_default=False):
+    return self.vals.get(k)
+
+
+class TestLaneChangeClusterParam(unittest.TestCase):
+  """BPLaneChangeCluster is only used together with send_hands_free_cluster_msg (the BlueCruise cluster UI)."""
+  def _flag(self, hands_free, lane_change, canfd=True):
+    hud = HudExt(None, None)
+    hud.update_hud_params(_Params(send_hands_free_cluster_msg=hands_free, BPLaneChangeCluster=lane_change),
+                          SimpleNamespace(flags=FordFlags.CANFD if canfd else 0))
+    return hud.send_lane_change_cluster_msg
+
+  def test_needs_hands_free_cluster_ui(self):
+    self.assertTrue(self._flag(True, True))
+    self.assertFalse(self._flag(False, True))
+    self.assertFalse(self._flag(True, False))
+    self.assertFalse(self._flag(True, True, canfd=False))

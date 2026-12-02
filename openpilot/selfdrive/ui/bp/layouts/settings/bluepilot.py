@@ -131,7 +131,7 @@ class BluePilotLayout(Widget):
     self._lane_change_cluster = toggle_item(
       lambda: tr("Show Lane Changes on Cluster"),
       lambda: tr("Show the BlueCruise lane-change arrows and animation on the cluster while BluePilot steers. " +
-                 "CAN-FD Fords."),
+                 "Needs Show BlueCruise UI on Cluster. CAN-FD Fords."),
       initial_state=self._safe_get_bool(self._params, "BPLaneChangeCluster"),
       callback=lambda state: self._toggle_callback(state, "BPLaneChangeCluster"),
       icon="monitoring.png"
@@ -990,6 +990,10 @@ class BluePilotLayout(Widget):
     for key, item in self._refresh_toggles:
       state = fresh[key] if key in fresh else self._safe_get_bool(ui_state.params, key)
       item.action_item.set_state(state)
+
+    # Lane changes on the cluster ride on the BlueCruise cluster UI (hud_ext.update_hud_params)
+    hands_free = fresh.get("send_hands_free_cluster_msg", self._safe_get_bool(ui_state.params, "send_hands_free_cluster_msg"))
+    self._lane_change_cluster.action_item.set_enabled(hands_free)
 
     wheel_style_idx = int(get_steering_wheel_icon_style(ui_state.params, SteeringWheelIconStyle.COMMA_3X))
     self._wheel_icon_style_btn.action_item.set_selected_button(wheel_style_idx)

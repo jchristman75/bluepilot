@@ -307,7 +307,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Blue Pilot
     {"send_hands_free_cluster_msg", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"BPLaneChangeCluster", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"BPLaneChangeCluster", {PERSISTENT | BACKUP, BOOL, "1"}},  // BluePilot: lane changes on the cluster; only used with send_hands_free_cluster_msg
     {"enable_human_turn_detection", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"lane_change_factor_high", {PERSISTENT | BACKUP, FLOAT, "0.85"}},
     {"pc_blend_ratio_high_C_UI", {PERSISTENT | BACKUP, FLOAT, "0.4"}},

@@ -148,7 +148,8 @@ class HudExt:
     # Block hands-free UI on CAN vehicles — only CAN FD supports the cluster message
     if not (CP.flags & FordFlags.CANFD):
       self.send_hands_free_cluster_msg = False
-    self.send_lane_change_cluster_msg = bool(CP.flags & FordFlags.CANFD) and params.get_bool("BPLaneChangeCluster")
+    # Lane changes ride on the BlueCruise cluster UI: only with send_hands_free_cluster_msg (already CAN FD only)
+    self.send_lane_change_cluster_msg = self.send_hands_free_cluster_msg and params.get_bool("BPLaneChangeCluster")
     if self.send_lane_change_cluster_msg:
       self.lane_change_min_speed = lane_change_min_speed(
         params.get_bool("BlinkerPauseLaneChange"),
@@ -248,7 +249,8 @@ class HudExt:
     """Cluster lane-change display (0x4D6, CAN FD only).
 
     The panda blocks the camera's copy of 0x4D6 (check_relay), so we always send one: the camera's frame
-    unchanged unless BPLaneChangeCluster is on and openpilot steers, when lane_change_ui.py sets the lane-change
+    unchanged unless BPLaneChangeCluster and send_hands_free_cluster_msg are on and openpilot steers, when
+    lane_change_ui.py sets the lane-change
     state, and unless the BluePilot in-lane nudge is moving the car, when the in-lane shift bits show which way.
     Sent at 1 Hz and on any change, as the camera does; nothing until the camera's first frame, so the bits we pass
     through are always real.
