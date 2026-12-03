@@ -62,6 +62,8 @@ class DesireHelper:
     # BluePilot: blinker-based lane change pause
     if is_bluepilot():
       self._bp_blinker_pause = BPBlinkerPause()
+    self.turn_frames = 0
+    self.turn_repulse = 98
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -149,8 +151,10 @@ class DesireHelper:
     self.prev_one_blinker = one_blinker and lateral_active
 
     if self.lane_turn_direction != TurnDirection.none:
-      self.desire = TURN_DESIRES[self.lane_turn_direction]
+      self.turn_frames += 1
+      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
     else:
+      self.turn_frames = 0
       self.desire = DESIRES[self.lane_change_direction][self.lane_change_state]
 
     self.alc.update_state()
