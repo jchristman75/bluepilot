@@ -62,7 +62,10 @@ CAR_WIDTH = 1.88                 # m, Mach-E body
 ROOM_MARGIN = 0.30               # m kept to the far lane line
 ROOM_MARGIN_EDGE = 0.45          # m kept when the far line is the road edge
 SPEED_BP, SPEED_V = (20.1, 22.4), (0.0, 1.0)      # 45 -> 50 mph
-CURVE_BP, CURVE_V = (1.0, 1.8), (1.0, 0.0)        # m/s^2 lateral accel
+# m/s^2 lateral accel. A 0.3 m nudge over ~3 s adds only ~0.1 m/s^2, so it fades only near the PSCM ceiling
+# (~1.8-2.2 m/s^2). Was (1.0, 1.8): drive 5fa t=905, a semi hugging the line through a 1.5-1.8 m/s^2 left curve
+# got almost no nudge until the curve ended.
+CURVE_BP, CURVE_V = (1.6, 2.2), (1.0, 0.0)
 RATE_UP, RATE_DOWN = 0.10, 0.07  # m/s
 DT = 0.05
 
@@ -160,7 +163,6 @@ class LaneNudge:
   peak: float = 0.0                  # largest raw amount (cap x ramp) of the current event
   offset: float = 0.0
   steer_t: float = -1e9
-  usual_intent: float | None = None
   out: Output = field(default_factory=Output)
 
   # ---- geometry ----
@@ -317,11 +319,10 @@ class LaneNudge:
         if side == self.active_side or abs(self.offset) < 1e-3:
           raw = max(raw, self.peak)  # hold the event's peak (no wobble with radar noise, no drop in the hold)
         amount = raw * float(np.interp(inp.v_ego, SPEED_BP, SPEED_V)) * float(np.interp(lat_accel, CURVE_BP, CURVE_V))
-        # what the model already does toward the clear side (relative to its usual spot in the lane)
-        intent = self._intent(inp)
-        m_shift = 0.0
-        if intent is not None and self.usual_intent is not None:
-          m_shift = max(0.0, direction * (intent - self.usual_intent))
+        # No correction for where the model already sits: Blendful steers to an absolute spot (lane center + offset),
+        # so subtracting the model's own shift only pulls the car back toward center. It also cancelled the nudge
+        # (drive 5fa: t=950 the model's path followed the car and the target fell 0.30 -> 0.05; t=905 a 0.22 m
+        # inside cut in a curve left 0.08 m of nudge).
         # room on the far side
         if direction > 0:   # moving left: far line = left line, edge = left road edge
           far_gap = float(inp.left_line[0] - inp.left_edge[0])
@@ -330,7 +331,7 @@ class LaneNudge:
         margin = ROOM_MARGIN_EDGE if far_gap < 1.0 else ROOM_MARGIN
         room = max(0.0, (lw0 - CAR_WIDTH) / 2 - margin)
         o.room = room
-        amount = float(np.clip(amount - m_shift, 0.0, max(0.0, room - m_shift)))
+        amount = float(np.clip(amount, 0.0, room))
         if side != self.active_side and abs(self.offset) > 1e-3:
           amount = 0.0  # ramp out the old side before moving the other way
         else:
@@ -343,10 +344,6 @@ class LaneNudge:
       self.peak = 0.0
     if state in (STATE_IDLE, STATE_BLOCKED) or gate != GATE_OK:
       self.peak = 0.0
-    # learn where the model usually sits while nothing is nudging
-    intent = self._intent(inp)
-    if intent is not None and state == STATE_IDLE and abs(self.offset) < 0.02 and gate == GATE_OK:
-      self.usual_intent = intent if self.usual_intent is None else self.usual_intent + (intent - self.usual_intent) * DT / 10.0
 
     # rate limit (toward zero uses the slower rate)
     up = abs(target) > abs(self.offset) and np.sign(target) == np.sign(self.offset or target)
@@ -357,12 +354,3 @@ class LaneNudge:
     o.offset, o.target, o.state = self.offset, target, state
     self.out = o
     return o
-
-  @staticmethod
-  def _intent(inp: Inputs):
-    """Model plan vs lane center at ~20 m, left-positive (where the model wants to be in the lane)."""
-    if len(inp.plan_x) < 2 or min(inp.line_probs) < MIN_LINE_PROB:
-      return None
-    x = 20.0
-    center = (np.interp(x, inp.line_x, inp.left_line) + np.interp(x, inp.line_x, inp.right_line)) / 2
-    return -float(np.interp(x, inp.plan_x, inp.plan_y) - center)

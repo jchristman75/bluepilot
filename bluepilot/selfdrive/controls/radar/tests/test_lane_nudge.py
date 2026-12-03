@@ -100,7 +100,7 @@ def test_gates():
   out = run(p, 6.0, tracks=truck('right', gap=0.3), right_blinker=True)
   assert out[0].gate == GATE_BLINKER and out[-1].offset == 0.0
   for kw in ({'lat_active': False}, {'v_ego': 15.0}, {'lane_change': True}, {'line_probs': (0.2, 0.9)},
-             {'blendful_trust': 0.1}, {'steering_pressed': True}, {'desired_curvature': 2.0 / V ** 2}):
+             {'blendful_trust': 0.1}, {'steering_pressed': True}, {'desired_curvature': 2.3 / V ** 2}):
     assert run(LaneNudge(), 6.0, tracks=truck('right', gap=0.3), **kw)[-1].offset == 0.0, kw
 
 
@@ -111,12 +111,12 @@ def test_narrow_lane_limits_the_nudge():
   assert abs(out[-1].offset - min(room, CAP_LARGE)) < 1e-3
 
 
-def test_model_already_moving_over_counts():
+def test_model_shift_does_not_reduce_the_nudge():
+  # Blendful targets lane center + offset, so the model sitting left already must not shrink the offset
   p = LaneNudge()
-  run(p, 3.0)  # learn the model's usual spot (centered)
-  out = run(p, 8.0, tracks=truck('right', gap=0.0), plan_y=np.full(33, -0.2))   # model already 0.2 m left
-  # ~0.2 m less (the usual-spot filter learns a little during the 1 s before the threat is confirmed)
-  assert CAP_LARGE - 0.23 < out[-1].offset < CAP_LARGE - 0.17
+  run(p, 3.0)
+  out = run(p, 8.0, tracks=truck('right', gap=0.0), plan_y=np.full(33, -0.2))
+  assert abs(out[-1].offset - CAP_LARGE) < 1e-3
 
 
 def ghost(side='right', gap=0.5, beyond_edge=1.0, lane_w=3.6, tid=700):
@@ -145,3 +145,22 @@ def test_ghost_on_the_far_side_does_not_block():
 def test_unsure_road_edge_keeps_the_return():
   edge = {'right_edge': np.full(33, 1.8 + 0.2), 'edge_stds': (0.1, 2.0)}
   assert run(LaneNudge(), 6.0, tracks=truck('right', gap=0.3), **edge)[-1].offset > 0.2
+
+
+def test_model_following_the_car_does_not_cancel_the_nudge():
+  # Once Blendful moves the car left, the model's path (relative to the lane) moves left with it. That is our own
+  # doing, not the model moving over, so the nudge must hold (drive 5fa t=950).
+  p = LaneNudge()
+  run(p, 3.0)
+  off = 0.0
+  for _ in range(int(8.0 / DT)):
+    off = p.update(inp(tracks=truck('right', gap=0.0), plan_y=np.full(33, -off))).offset
+  assert off > CAP_LARGE - 0.02
+
+
+def test_moderate_curve_keeps_the_nudge():
+  # 1.5 m/s^2 curve (drive 5fa t=905 was 1.5-1.8): full nudge; fades only near the PSCM ceiling
+  out = run(LaneNudge(), 6.0, tracks=truck('right', gap=0.3), desired_curvature=1.5 / V ** 2)
+  assert out[-1].offset > 0.2
+  out = run(LaneNudge(), 6.0, tracks=truck('right', gap=0.3), desired_curvature=2.3 / V ** 2)
+  assert out[-1].offset == 0.0
