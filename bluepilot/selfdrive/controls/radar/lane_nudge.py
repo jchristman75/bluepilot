@@ -41,12 +41,12 @@ NEAR_D = 25.0                    # m, the near-edge gap is only trusted this clo
 PULL_AWAY_V = 1.0                # m/s, a vehicle ahead of our bumper pulling away no longer counts
 
 # trigger / release (gap = vehicle near edge to our lane line, m; measured from side returns)
-TRIGGER_LARGE = 1.2
+TRIGGER_LARGE = 1.5               # m: trucks / long vehicles get a wider berth (was 1.2)
 # Any vehicle triggers: cars (radar length under LARGE_LEN) when their near edge is within 1.5 ft of our line,
 # with a smaller nudge (CAP_CAR). Cars were off at first because car-only triggers were mostly a truck ahead in
 # our own lane seen at its corner; the next-lane check (MIN_CENTER_GAP) and the road-edge filter now remove those.
 # Turned on after drive 5f8 (a sedan riding the line at 52 mph did not nudge).
-TRIGGER_CAR = 0.45
+TRIGGER_CAR = 0.75                # m (2.5 ft): any vehicle close to the line (was 0.45)
 MIN_CENTER_GAP = 0.4             # m, some return of a vehicle (its rear center, seen on approach) must be this far past
                                  # our line, so a lead in our own lane seen at its corner never counts; sticky per track
 RELEASE_MARGIN = 0.3
@@ -55,9 +55,10 @@ RELEASE_S = 1.0                  # s the threat must be gone (and the blind-spot
 MAX_HOLD_S = 20.0                # s a blind-spot flag can hold a nudge after the radar lost the vehicle
 
 # amount
-CAP_LARGE = 0.30
-CAP_CAR = 0.15
-FULL_GAP = 0.5                   # m, full cap at or inside this gap
+CAP_LARGE = 0.40                 # m, still limited by the room on the far side (was 0.30)
+CAP_CAR = 0.20                   # m (was 0.15)
+FULL_GAP = 0.6                   # m, trucks get the full cap at or inside this gap (was 0.5)
+FULL_GAP_CAR = 0.25              # m, cars get the full cap at or inside this gap
 CAR_WIDTH = 1.88                 # m, Mach-E body
 ROOM_MARGIN = 0.30               # m kept to the far lane line
 ROOM_MARGIN_EDGE = 0.45          # m kept when the far line is the road edge
@@ -315,7 +316,7 @@ class LaneNudge:
           if s.large:
             raw = CAP_LARGE * float(np.clip((TRIGGER_LARGE - s.gap) / (TRIGGER_LARGE - FULL_GAP), 0.0, 1.0))
           else:
-            raw = CAP_CAR * float(np.clip((TRIGGER_CAR - s.gap) / 0.3, 0.0, 1.0))
+            raw = CAP_CAR * float(np.clip((TRIGGER_CAR - s.gap) / (TRIGGER_CAR - FULL_GAP_CAR), 0.0, 1.0))
         if side == self.active_side or abs(self.offset) < 1e-3:
           raw = max(raw, self.peak)  # hold the event's peak (no wobble with radar noise, no drop in the hold)
         amount = raw * float(np.interp(inp.v_ego, SPEED_BP, SPEED_V)) * float(np.interp(lat_accel, CURVE_BP, CURVE_V))

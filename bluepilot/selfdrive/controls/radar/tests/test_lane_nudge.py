@@ -62,8 +62,11 @@ def test_line_hugging_car_nudges_less_than_a_truck():
 
 
 def test_centered_cars_and_distant_trucks_do_not_nudge():
-  assert run(LaneNudge(), 6.0, tracks=car('right', gap=0.6))[-1].offset == 0.0    # beyond 1.5 ft
-  assert run(LaneNudge(), 6.0, tracks=truck('right', gap=1.4))[-1].offset == 0.0   # far from the line
+  assert run(LaneNudge(), 6.0, tracks=car('right', gap=0.85))[-1].offset == 0.0   # beyond 2.5 ft
+  assert run(LaneNudge(), 6.0, tracks=truck('right', gap=1.7))[-1].offset == 0.0   # far from the line
+  # a truck gets a wider berth than a car at the same gap
+  assert run(LaneNudge(), 6.0, tracks=truck('right', gap=1.0))[-1].offset > 0.1
+  assert run(LaneNudge(), 6.0, tracks=car('right', gap=1.0))[-1].offset == 0.0
 
 
 def test_stationary_and_oncoming_are_ignored():
