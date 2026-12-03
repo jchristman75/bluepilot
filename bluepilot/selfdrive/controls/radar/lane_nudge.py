@@ -42,9 +42,11 @@ PULL_AWAY_V = 1.0                # m/s, a vehicle ahead of our bumper pulling aw
 
 # trigger / release (gap = vehicle near edge to our lane line, m; measured from side returns)
 TRIGGER_LARGE = 1.2
-# Cars do not trigger (2026-12-01 replay: car-only events were mostly a truck AHEAD in our lane seen at its
-# corner, or nothing visible). Set TRIGGER_CAR = 0.45 to try line-hugging cars again.
-TRIGGER_CAR = -1.0
+# Any vehicle triggers: cars (radar length under LARGE_LEN) when their near edge is within 1.5 ft of our line,
+# with a smaller nudge (CAP_CAR). Cars were off at first because car-only triggers were mostly a truck ahead in
+# our own lane seen at its corner; the next-lane check (MIN_CENTER_GAP) and the road-edge filter now remove those.
+# Turned on after drive 5f8 (a sedan riding the line at 52 mph did not nudge).
+TRIGGER_CAR = 0.45
 MIN_CENTER_GAP = 0.4             # m, some return of a vehicle (its rear center, seen on approach) must be this far past
                                  # our line, so a lead in our own lane seen at its corner never counts; sticky per track
 RELEASE_MARGIN = 0.3

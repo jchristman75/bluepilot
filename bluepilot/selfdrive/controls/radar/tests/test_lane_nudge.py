@@ -2,7 +2,7 @@
 import numpy as np
 
 from openpilot.bluepilot.selfdrive.controls.radar.lane_nudge import (LaneNudge, Inputs, STATE_BLOCKED, STATE_HOLD, GATE_BLINKER,
-                                                                      CAP_LARGE, CAR_WIDTH, ROOM_MARGIN, DT)
+                                                                      CAP_LARGE, CAP_CAR, CAR_WIDTH, ROOM_MARGIN, DT)
 from openpilot.bluepilot.selfdrive.controls.radar.mrr_tracker import SideTrack
 
 X = 192.0 * (np.arange(33) / 32) ** 2
@@ -55,8 +55,14 @@ def test_truck_on_the_left_moves_us_right():
   assert out[-1].offset < -0.2 and out[-1].threat_side == 1
 
 
-def test_cars_and_distant_trucks_do_not_nudge():
-  assert run(LaneNudge(), 6.0, tracks=car('right', gap=0.1))[-1].offset == 0.0
+def test_line_hugging_car_nudges_less_than_a_truck():
+  out = run(LaneNudge(), 6.0, tracks=car('right', gap=0.1))[-1]
+  assert 0.1 < out.offset <= CAP_CAR + 1e-9 and out.threat_side == 2 and not out.large_right
+  assert run(LaneNudge(), 6.0, tracks=car('left', gap=0.1))[-1].offset < -0.1
+
+
+def test_centered_cars_and_distant_trucks_do_not_nudge():
+  assert run(LaneNudge(), 6.0, tracks=car('right', gap=0.6))[-1].offset == 0.0    # beyond 1.5 ft
   assert run(LaneNudge(), 6.0, tracks=truck('right', gap=1.4))[-1].offset == 0.0   # far from the line
 
 
