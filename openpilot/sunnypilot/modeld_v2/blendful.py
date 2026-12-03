@@ -20,6 +20,26 @@ POINT_STD = 0.1
 YIELD = (0.2, 0.45)
 X_IDXS = np.array(ModelConstants.X_IDXS)
 NUDGE_MAX = 0.4  # BluePilot: hard cap on the in-lane nudge (m)
+# BluePilot: in sharp turns, only take curvature away from the model while both lane lines are seen. On route 5fb t=211 a
+# correction built from one fading line held back ~40% of the turn-in, then dropped out, and the car ran into the PSCM
+# limit. With both lines (t=1195, car on the inside line) the same kind of correction was right and is untouched.
+SHARP_K = (4e-3, 8e-3)      # 1/m: no effect below (radius over 250 m), full effect above (radius under 125 m)
+BOTH_LINES = (0.2, 0.5)     # weaker line's probability: below = one line only, above = both seen
+ONE_LINE_FRAC = 0.05        # of the model curvature: what a one-line correction may still take away
+
+
+def limit_one_line(correction: float, previous: float, model_curvature: float, weak_prob: float) -> float:
+  """Stop a correction opposing a sharp turn from being built up on one line. It never cuts into what was already
+  there (`previous`), which releases the way Blendful releases it, so nothing steps mid-turn."""
+  k = abs(model_curvature)
+  if correction * model_curvature >= 0 or k <= SHARP_K[0]:
+    return correction
+  strength = float(np.interp(k, SHARP_K, [0.0, 1.0])) * float(np.interp(weak_prob, BOTH_LINES, [1.0, 0.0]))
+  size = abs(correction)
+  allowed = size - strength * max(size - ONE_LINE_FRAC * k, 0.0)
+  held = abs(previous) if previous * model_curvature < 0 else 0.0
+  return float(np.copysign(min(size, max(allowed, held)), correction))
+# End BluePilot
 
 
 class Blendful:
@@ -60,6 +80,8 @@ class Blendful:
     release = (0.5 if fading else 2.0) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
     k = self.curvature
     self.curvature = float(np.clip(target, max(k - release, -build) if k > 0 else k - build, min(k + release, build) if k < 0 else k + build))
+    # BluePilot: no new one-line correction against a sharp turn
+    self.curvature = limit_one_line(self.curvature, k, model_curvature, min(self.l_prob, self.r_prob))
     return self.curvature
 
   def _target(self, model_output: dict[str, np.ndarray], v_ego: float, model_curvature: float, nudge: float = 0.0) -> float:
