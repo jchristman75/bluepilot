@@ -97,6 +97,7 @@ class CarController(CarControllerBase, LateralCurvExt, LateralAngleExt, Longitud
     self.disable_BP_lat_UI = False
     self.param_poll = ParamPoll()  # BluePilot: throttle for the runtime param reads in update()
     self.accel = 0.0
+    self.accel_sent = 0.0  # BluePilot
     self.gas = 0.0
     self.bp_brake_actuate = False  # BluePilot: for carStateBP.longitudinal
     self.last_button_frame = 0  # BluePilot: ICBM button press tracking
@@ -285,7 +286,8 @@ class CarController(CarControllerBase, LateralCurvExt, LateralAngleExt, Longitud
         lng.stopping, lng.brake_actuate, lng.precharge_actuate, v_ego_kph=lng.target_speed
       ))
 
-      self.accel = lng.accel
+      self.accel = lng.accel_unramped  # BluePilot: rate limit from the request, not the handover ramp's output
+      self.accel_sent = lng.accel      # BluePilot: what went on the wire, reported in actuatorsOutput
       self.gas = lng.gas
       # BluePilot: remembered for the onroad braking indicator (carStateBP.longitudinal)
       self.bp_brake_actuate = bool(lng.brake_actuate)
@@ -300,7 +302,7 @@ class CarController(CarControllerBase, LateralCurvExt, LateralAngleExt, Longitud
 
     new_actuators = actuators.as_builder()
     new_actuators.curvature = float(self.apply_curvature_last)
-    new_actuators.accel = float(self.accel)
+    new_actuators.accel = float(self.accel_sent)  # BluePilot
     new_actuators.gas = float(self.gas)
 
     self.frame += 1

@@ -44,6 +44,7 @@ LongitudinalResult = namedtuple('LongitudinalResult', [
   'stopping',
   'target_speed',
   'bp_long_used',
+  'accel_unramped',  # the request before the handover ramp: what the next scan's rate limit and flag decision start from
 ])
 
 # Lead car as BP long sees it: distance (m), relative speed (m/s), lead speed (m/s)
@@ -504,8 +505,10 @@ class LongitudinalExt:
       self.brake.on = brake_actuate = True
     if not regen_only:
       self.regen_monitor.reset(CS.out.aEgo)
+    # The handover ramp shapes only what is sent. Feeding it back (rate limiter, brake flag) held the request above the
+    # flag-off threshold, so the flag toggled and the no-regen backup barely braked.
+    accel_unramped = float(clip(accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
     accel = self._friction_handover(CC, CS, accel, brake_actuate, regen_active)
-    self.bp_accel_last = accel
 
     if deep and regen_only:
       gas = max(regen_request(gas), gas_floor)  # what to ask the car for to get the planned decel (rounding stays inside ford.h)
@@ -523,4 +526,5 @@ class LongitudinalExt:
       stopping=stopping,
       target_speed=target_speed,
       bp_long_used=bp_long_used,
+      accel_unramped=accel_unramped,
     )
