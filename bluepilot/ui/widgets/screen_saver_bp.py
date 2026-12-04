@@ -17,7 +17,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import ScreenSaverSP
 from openpilot.system.ui.widgets import Widget
 
-LOGO_PATH = "images/spinner_bluepilot.png"
+LOGO_PATH = "../../../bluepilot/assets/images/spinner_bluepilot.png"  # BluePilot images live under bluepilot/assets
 LOGO_SRC_SIZE = 1024                  # the artwork is 1024 x 1024 with a transparent background
 LOGO_CROP = (41, 256, 1006, 727)      # bounding box of the drawn logo (x0, y0, x1, y1) in source pixels
 
