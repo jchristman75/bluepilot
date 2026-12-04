@@ -363,6 +363,66 @@ sections:
     max: 14.0
     step: 0.1
     unit: V
+  - key: BPLongRegenBlend
+    widget: toggle
+    title: '[Longitudinal] Regen Coasting (Stock-Like Decel)'
+    description: 'Slow down with regen first, as the stock car does. Mach-E and other hybrids/EVs with openpilot longitudinal.'
+    needs_onroad_cycle: true
+  - key: BPSoftApproach
+    widget: toggle
+    title: '[Longitudinal] Soft Highway Approach'
+    description: 'On the highway, approach a far lead with the decel time-to-impact needs plus a safe margin, not the follow-gap panic. Emergencies are left to the planner.'
+  - key: BPSmoothFollow
+    widget: toggle
+    title: '[Longitudinal] Smooth Following (Closer Gap)'
+    description: 'Average the lead car speed and follow a little closer for calmer following.'
+  - key: BPFollowGapScale
+    widget: option
+    title: '[Longitudinal] Follow Gap Scale'
+    description: 'Follow time as a fraction of the driving personality''s (floored at 1.0 s). 0.6 is closest, 1.0 is stock. Needs Smooth Following.'
+    min: 0.6
+    max: 1.0
+    step: 0.05
+    enablement:
+    - type: param
+      key: BPSmoothFollow
+      equals: true
+  - key: BPLaneChangeCloseGap
+    widget: toggle
+    title: '[Longitudinal] Close Gap on Lane Change'
+    description: 'Use a shorter follow gap while signaling out of the lane.'
+  - key: BPCurveSpeedLimit
+    widget: toggle
+    title: '[Longitudinal] Curve Speed Limit'
+    description: 'Slow for curves the steering cannot hold. Uses the Smart Cruise Control vision slot.'
+  - key: BPCurveLearnComfort
+    widget: toggle
+    title: '[Longitudinal] Learn Curve Comfort'
+    description: 'Also learn the lateral acceleration you are comfortable with. Needs Curve Speed Limit.'
+    enablement:
+    - type: param
+      key: BPCurveSpeedLimit
+      equals: true
+  - key: BPRawRadar
+    widget: toggle
+    title: '[Longitudinal] Full Radar Tracking (CAN-FD Fords)'
+    description: 'Use the raw Delphi radar tracks for lead selection. CAN-FD Fords only.'
+    needs_onroad_cycle: true
+  - key: disable_ford_radar_UI
+    widget: toggle
+    title: '[Longitudinal] Disable Ford Radar (Vision-Only Leads)'
+    description: 'Ignore the Ford radar and use the camera model only for leads.'
+    needs_onroad_cycle: true
+  - key: BPShowBatteryTemp
+    widget: toggle
+    title: '[Visuals] Show Battery Temp (C4)'
+    description: 'Show the HV battery temperature icon with the coolant heating or cooling arrow (comma 4).'
+    visibility:
+    - $ref: '#/macros/mici_only'
+  - key: ShowBrakeStatus
+    widget: toggle
+    title: '[Visuals] Show Brake Status'
+    description: 'Color the speed and steering wheel icon while braking: orange for regen, red for friction.'
   - key: BPUseCustomSounds
     widget: toggle
     needs_onroad_cycle: true
