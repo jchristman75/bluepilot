@@ -66,8 +66,14 @@ class TestSettingsPanels(unittest.TestCase):
     r = conv({'type': 'all', 'conditions': [{'type': 'offroad_only'},
                                             {'type': 'capability', 'field': 'device_type', 'equals': 'mici'}]}, caps)
     assert r.cond == {'isOffroad': True}
-    # a rule the web conditions can't express never blocks
-    assert conv({'type': 'param_compare', 'key': 'X', 'op': '>=', 'value': 1}, caps).always
+    # a rule the web conditions can't express never blocks, and every fold is logged
+    with self.assertLogs(settings_panels.logger, level="WARNING") as folds:
+      assert conv({'type': 'param_compare', 'key': 'X', 'op': '>=', 'value': 1}, caps).always
+      assert conv({'type': 'nonexistent'}, caps).always
+      assert conv({'type': 'not', 'condition': {'type': 'param', 'key': 'X', 'equals': 5}}, caps).always
+      assert conv({'type': 'capability', 'field': 'nope', 'equals': 'x'}, caps).never
+      assert settings_panels.convert_item({'key': 'X', 'widget': 'slider'}, {}, {}) is None
+    assert len(folds.records) == 5
 
   def test_blocked_or_unavailable_item_is_disabled(self):
     item = {'key': 'X', 'widget': 'toggle', 'title': 'X', 'blocked': True}

@@ -19,10 +19,13 @@ Rule mapping (Sunnylink -> web Conditions):
 """
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 SETTINGS_UI_PATH = _REPO_ROOT / "openpilot" / "sunnypilot" / "sunnylink" / "settings_ui.json"
@@ -57,6 +60,7 @@ def load_capabilities() -> dict:
     from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
     return generate_capabilities()
   except Exception:
+    logger.warning("capability generation failed; conditional rules may misfire", exc_info=True)
     return {}
 
 
@@ -98,6 +102,7 @@ def _negate(rule: Rule) -> Rule:
     (k, v), = rule.cond.items()
     if k in _NEGATIONS:
       return when({_NEGATIONS[k]: v})
+  logger.warning("condition %s cannot be negated; rule folded to always", rule.cond)
   return _INEXPRESSIBLE
 
 
@@ -137,13 +142,18 @@ def convert_rule(rule: dict, caps: dict) -> Rule:
       return when({"paramValueLessThan": {key: val}})
     if op in ("==", "="):
       return when({"paramValueEquals": {key: str(val)}})
+    logger.warning("param_compare op %r on %r unsupported; rule folded to always", op, key)
     return _INEXPRESSIBLE
   if t == "capability":
-    return ALWAYS if caps.get(rule.get("field")) == rule.get("equals") else NEVER
+    field = rule.get("field")
+    if field not in caps:
+      logger.warning("capability field %r not in capabilities; rule folded", field)
+    return ALWAYS if caps.get(field) == rule.get("equals") else NEVER
   if t == "not":
     return _negate(convert_rule(rule.get("condition", {}), caps))
   if t in ("any", "all"):
     return _combine([convert_rule(r, caps) for r in rule.get("conditions", [])], t)
+  logger.warning("unknown rule type %r; rule folded to always", t)
   return _INEXPRESSIBLE
 
 
@@ -182,6 +192,7 @@ def convert_item(item: dict, caps: dict, param_types: dict, title: str | None = 
   elif widget == "info":
     control.update(type="static_text")
   else:
+    logger.warning("unknown widget %r for %r; control hidden", widget, key)
     return None
 
   if item.get("needs_onroad_cycle"):

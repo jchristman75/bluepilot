@@ -98,7 +98,7 @@ from bluepilot.backend.config import (
 from bluepilot.backend.core import ServerState
 from bluepilot.backend.core import process_manager, lifecycle
 
-from bluepilot.backend.params.settings_panels import list_panels, portal_panels
+from bluepilot.backend.params.settings_panels import list_panels, load_capabilities, portal_panels
 
 # Network utilities
 from bluepilot.backend.network import (
@@ -1985,86 +1985,29 @@ class WebRoutesHandler(BaseHTTPRequestHandler):
             elif path == '/api/panel-state':
                 # Get current device state for panel conditionals
                 try:
-                    # Helper function to safely get boolean params
-                    def safe_get_bool(key, default=False):
-                        try:
-                            return params.get_bool(key)
-                        except Exception:
-                            return default
-
-                    # Helper function to safely check if param exists and has value
-                    def param_exists(key):
-                        try:
-                            val = params.get(key)
-                            return val is not None and val != b''
-                        except Exception:
-                            return False
-
+                    caps = load_capabilities()
                     onroad = is_onroad()
+                    brand = caps.get('brand', '')
 
-                    # Basic state
                     state = {
                         'isOnroad': onroad,
                         'isOffroad': not onroad,
-                        'hasCarParams': param_exists("CarParams"),
+                        'hasCarParams': bool(params.get('CarParams')),
+                        'hasLongitudinalControl': bool(caps.get('has_longitudinal_control')),
+                        'hasBlindSpotMonitoring': bool(caps.get('has_bsm')),
+                        'hasIntelligentCruiseButtonManagement': bool(caps.get('has_icbm')),
+                        'isICBMAvailable': bool(caps.get('icbm_available')),
+                        'hasAlphaLongitudinalAvailable': bool(caps.get('alpha_long_available')),
+                        'isAngleSteering': caps.get('steer_control_type') == 'angle',
+                        'isPcmCruise': bool(caps.get('pcm_cruise')),
+                        'isMadsLimitedBrand': brand in ('honda', 'acura'),
+                        'brandEquals': {b: brand == b for b in
+                                        ['ford', 'hyundai', 'toyota', 'gm', 'honda', 'chrysler', 'mazda',
+                                         'nissan', 'subaru', 'volkswagen', 'tesla', 'rivian']},
+                        'isReleaseBranch': bool(caps.get('is_sp_release')),
+                        'isTestedBranch': params.get_bool('IsTestedBranch'),
+                        'isDevelopmentBranch': bool(caps.get('is_development')),
                     }
-
-                    # Parse CarParams if available
-                    if param_exists("CarParams"):
-                        try:
-                            from opendbc.car.structs import car
-                            car_params_bytes = params.get("CarParams")
-                            from openpilot.cereal.messaging import log_from_bytes
-                            car_params = log_from_bytes(car_params_bytes, car.CarParams)
-
-                            # Add vehicle-specific state
-                            state['hasLongitudinalControl'] = car_params.openpilotLongitudinalControl
-                            # upstream replaced enableBsm with per-brand flags; Ford's is FordFlags.HAS_BSM
-                            from opendbc.car.ford.values import FordFlags
-                            state['hasBlindSpotMonitoring'] = car_params.brand == 'ford' and bool(car_params.flags & FordFlags.HAS_BSM)
-                            state['isAngleSteering'] = car_params.steerControlType == car.CarParams.SteerControlType.angle
-                            state['isPcmCruise'] = car_params.pcmCruise
-
-                            # Brand detection
-                            car_name = car_params.brand.lower() if car_params.brand else ''
-                            car_fingerprint = car_params.carFingerprint.lower() if car_params.carFingerprint else ''
-
-                            state['brandEquals'] = {}
-                            for brand in ['ford', 'hyundai', 'toyota', 'gm', 'honda', 'chrysler', 'mazda', 'nissan', 'subaru', 'volkswagen', 'tesla', 'rivian']:
-                                state['brandEquals'][brand] = brand in car_name or brand in car_fingerprint
-
-                            # MADS limited brand check (brands that have limitations with MADS)
-                            # Typically Honda, Acura, and some others
-                            state['isMadsLimitedBrand'] = 'honda' in car_name or 'acura' in car_name
-
-                            # Check for alpha longitudinal availability
-                            state['hasAlphaLongitudinalAvailable'] = not state['hasLongitudinalControl']
-
-                        except Exception as e:
-                            logger.warning(f"Error parsing CarParams: {e}")
-
-                    # Parse CarParamsSP if available for ICBM availability
-                    icbm_available = False
-                    if param_exists("CarParamsSP"):
-                        try:
-                            from openpilot.cereal import custom
-                            car_params_sp_bytes = params.get("CarParamsSP")
-                            car_params_sp = custom.CarParamsSP.from_bytes(car_params_sp_bytes)
-                            icbm_available = car_params_sp.intelligentCruiseButtonManagementAvailable
-                        except Exception as e:
-                            logger.warning(f"Error parsing CarParamsSP: {e}")
-
-                    # Check for specific features
-                    # ICBM available = car supports it (from CarParamsSP)
-                    state['isICBMAvailable'] = icbm_available
-                    # ICBM active = car supports it AND user has enabled it (matches SunnyPilot C++ logic)
-                    icbm_user_enabled = safe_get_bool("IntelligentCruiseButtonManagement")
-                    state['hasIntelligentCruiseButtonManagement'] = icbm_available and icbm_user_enabled
-
-                    # Branch detection
-                    state['isReleaseBranch'] = param_exists("ReleaseNotes")
-                    state['isTestedBranch'] = safe_get_bool("IsTestedBranch")
-                    state['isDevelopmentBranch'] = not state['isReleaseBranch'] and not state['isTestedBranch']
 
                     self.send_json_response({
                         'success': True,
