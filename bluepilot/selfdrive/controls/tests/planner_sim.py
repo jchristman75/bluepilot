@@ -141,6 +141,7 @@ class PlannerSim:
     px, py = self.road.plan_at(d, ds)
     pos = log.XYZTData.new_message()
     pos.x, pos.y, pos.z = [float(a) for a in px], [float(a) for a in py], [0.0] * len(T_IDXS)
+    pos.t = [float(a) for a in T_IDXS]   # accel_boost reads position.x[-1] / position.t[-1]
     model.modelV2.position = pos
     vel = log.XYZTData.new_message()
     vel.x = [float(v + 0.5)] * len(T_IDXS)
