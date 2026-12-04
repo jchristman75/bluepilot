@@ -39,8 +39,9 @@ class TestMrrTracker(unittest.TestCase):
     tr = MrrTracker(BUS)
     tr.update(scan_frames([(60.0, 1.2, -5.0), (30.0, -2.0, 0.5)], 2, 0))
     dets = tr.detections()
-    got = sorted(map(tuple, np.round(dets, 1)))
+    got = sorted(map(tuple, np.round(dets[:, :3], 1)))
     assert got == [(30.0, -2.0, 0.5), (60.0, 1.2, -5.0)]
+    assert dets.shape[1] == 4  # + amplitude (dBsm; raw 0 = -64 in these synthetic frames)
 
   def test_stopped_car_is_confirmed_and_keeps_its_id_through_dropouts(self):
     # closing on a stopped car at 15 m/s from 130 m; every 3rd scan misses it

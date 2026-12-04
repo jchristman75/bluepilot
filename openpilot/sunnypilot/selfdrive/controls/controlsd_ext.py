@@ -35,7 +35,7 @@ class ControlsExt(ModelStateBase):
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
     cloudlog.info("controlsd_ext got CarParamsSP")
 
-    self.sm_services_ext = ['radarState', 'selfdriveStateSP']
+    self.sm_services_ext = ['radarState', 'selfdriveStateSP', 'laneNudgeBP']
     self.pm_services_ext = ['carControlSP']
 
   def initialize_lateral_control(self, lac, CI, dt):
@@ -205,6 +205,10 @@ class ControlsExt(ModelStateBase):
     li.roll = lp.roll
     li.angleOffsetDeg = lp.angleOffsetDeg
     li.lateralDelay = sm['lateralDelay'].lateralDelay
+    # BluePilot: the in-lane nudge radard_bp publishes, only while it steers (Blendful) and is live
+    ln = sm['laneNudgeBP']
+    li.inLaneNudge = float(ln.offset) if ln.enabled and sm.alive['laneNudgeBP'] and sm.valid['laneNudgeBP'] else 0.0
+    # End BluePilot
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:

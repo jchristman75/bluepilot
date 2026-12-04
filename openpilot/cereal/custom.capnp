@@ -65,6 +65,7 @@ struct LateralInputs {
   roll @14 :Float32;
   angleOffsetDeg @15 :Float32;
   lateralDelay @16 :Float32;         # lateralDelay.lateralDelay
+  inLaneNudge @17 :Float32;          # laneNudgeBP.offset while BPLaneNudge steers (m, left-positive); 0 otherwise
 }
 
 # Same struct as Log.RadarState.LeadData
@@ -726,7 +727,20 @@ struct CarStateBP @0xb057204d7deadf3f {
   }
 }
 
-struct CustomReserved15 @0xbd443b539493bc68 {
+# BluePilot: in-lane nudge (bluepilot/selfdrive/controls/radar/lane_nudge.py), published by radard_bp at 20 Hz.
+# Claims the CustomReserved15 struct id. Offsets are LEFT-positive meters.
+struct LaneNudgeBP @0xbd443b539493bc68 {
+  enabled @0 :Bool;        # BPLaneNudge is on (otherwise everything below is a shadow computation; nothing steers)
+  offset @1 :Float32;      # rate-limited offset Blendful shifts its lane-center target by
+  target @2 :Float32;      # policy target before the rate limit
+  threatSide @3 :UInt8;    # 0 none, 1 vehicle on the left (we move right), 2 on the right (we move left)
+  state @4 :UInt8;         # 0 idle, 1 nudging (radar), 2 holding (blind-spot flag), 3 blocked (other side occupied)
+  gate @5 :UInt8;          # 0 ok, 1 speed, 2 lat inactive, 3 lane change, 4 blinker, 5 driver, 6 lines, 7 curve, 8 no model
+  gapLeft @6 :Float32;     # m, nearest vehicle's near edge to our left line (99 = none)
+  gapRight @7 :Float32;
+  largeLeft @8 :Bool;
+  largeRight @9 :Bool;
+  room @10 :Float32;       # m available on the far side
 }
 
 struct CustomReserved16 @0xfc6241ed8877b611 {

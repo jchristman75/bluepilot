@@ -71,3 +71,12 @@ tools/release/check-submodules.sh                                               
 tools/release/release_files.py                                                         # ships only JetLink's device code
 tools/test_runner.py                                                                   # also collects bluepilot/ (#238)
 openpilot/sunnypilot/models/helpers.py                                                  # keep hand-installed "cust:" model bundles
+openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/long_mpc.py                        # follow-time override for lane-change gap and smooth following
+openpilot/selfdrive/controls/lib/longitudinal_planner.py                                 # BluePilot follow time, soft approach, curve comfort hooks
+openpilot/selfdrive/controls/radard.py                                                   # raw MRR radar tracks and lead matching
+openpilot/sunnypilot/selfdrive/controls/lib/longitudinal_planner.py                      # curve limit in the planner targets
+openpilot/sunnypilot/selfdrive/controls/lib/smart_cruise_control/smart_cruise_control.py # BluePilot curve limiter in the SCC-V slot
+openpilot/system/hardware/chestnut/flash.py                                              # eGPU flash: BluePilot recovery path
+openpilot/system/hardware/chestnut/monitoring.py                                         # eGPU supply monitoring and offroad power off
+openpilot/system/hardware/power_monitoring.py                                            # 12V battery limit setting
+openpilot/system/ui/lib/multilang.py                                                     # BluePilot name in user-visible text (branding_bp)

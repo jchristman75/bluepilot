@@ -27,6 +27,7 @@ class LateralLayoutMici(NavScroller):
       "High Speed Low Curve Adjustment Factor", "FordHighSpeedDampening_ang", min=0.25, max=1.25, step=0.01,
     )
     self.highway_smoothing = BigParamControlBP("Highway Smoothing", "BPHighwaySmoothing")
+    self.lane_nudge = BigParamControlBP("Move Over for Trucks", "BPLaneNudge")  # BluePilot: in-lane nudge (lane_nudge.py)
     self.highway_smoothing_gain = BigParamFloatControl(
       "Highway Smoothing Strength", "BPHighwaySmoothingGain", min=0.1, max=1.0, step=0.05,
     )
@@ -94,6 +95,7 @@ class LateralLayoutMici(NavScroller):
       self.high_speed_dampening,
       self.highway_smoothing,
       self.highway_smoothing_gain,
+      self.lane_nudge,
       self.lane_change_factor_high_ang,
       self.enable_lane_positioning_ang,
       self.enable_lane_full_mode_ang,
@@ -124,6 +126,7 @@ class LateralLayoutMici(NavScroller):
       ("enable_lane_positioning_ang", self.enable_lane_positioning_ang),
       ("enable_lane_full_mode_ang", self.enable_lane_full_mode_ang),
       ("BPHighwaySmoothing", self.highway_smoothing),
+      ("BPLaneNudge", self.lane_nudge),
       ("BpShowLateralControl", self.show_lateral_control),
     )
 

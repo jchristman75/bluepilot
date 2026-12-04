@@ -4,6 +4,8 @@ import os
 import re
 from typing import TYPE_CHECKING
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.bluepilot import is_bluepilot
+from openpilot.bluepilot.ui.lib.branding_bp import brand
 from openpilot.common.swaglog import cloudlog
 
 if TYPE_CHECKING:
@@ -186,7 +188,10 @@ class Multilang:
     self.setup()
 
   def tr(self, text: str) -> str:
-    return self._translations.get(text, text) or text
+    text = self._translations.get(text, text) or text
+    # BluePilot: sunnypilot's name in user-visible text reads BluePilot (bluepilot/ui/lib/branding_bp.py)
+    return brand(text) if is_bluepilot() else text
+    # End BluePilot
 
   def trn(self, singular: str, plural: str, n: int) -> str:
     if singular in self._plurals:

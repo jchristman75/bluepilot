@@ -358,6 +358,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"BPFollowGapScale", {PERSISTENT | BACKUP, FLOAT, "0.75"}},  // BluePilot: follow time as a fraction of the personality's, 0.6-1.0 (floored at 1.0 s) (follow_smooth_bp.py)
     {"BPLaneChangeCloseGap", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: shorter follow gap while signaling out of the lane (lane_change_gap_bp.py)
     {"BPRawRadar", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: raw Delphi MRR radar for CAN-FD Fords (bluepilot/selfdrive/controls/radar)
+    {"BPLaneNudge", {PERSISTENT | BACKUP, BOOL, "0"}},  // BluePilot: move away from large vehicles in the next lane (lane_nudge.py, needs BPRawRadar + Blendful)
     {"disable_ford_radar_UI", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"vbatt_pause_charging", {PERSISTENT | BACKUP, FLOAT, "11.8"}},
     {"show_lead_speed", {PERSISTENT | BACKUP, BOOL, "1"}},

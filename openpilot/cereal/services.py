@@ -105,6 +105,7 @@ _services: dict[str, tuple] = {
   # BluePilot: JetLink's big model as modeld saw it (D2 b), every model frame; qlog as modelDataV2SP
   "modelDataV2BP": (True, 20., 10),
   # End BluePilot
+  "laneNudgeBP": (True, 20., 10),  # BluePilot: in-lane nudge (radard_bp)
 
   # debug
   "uiDebug": (True, 0., 1),
