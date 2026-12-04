@@ -151,7 +151,7 @@ class PlannerSim:
     acc.x = [0.0] * len(T_IDXS)
     model.modelV2.acceleration = acc
     orate = log.XYZTData.new_message()
-    orate.z = [0.0] * len(T_IDXS)      # the stock SCC-V reads the yaw-rate plan
+    orate.z = [1e-6] * len(T_IDXS)     # the stock SCC-V reads the yaw-rate plan and divides by its max, so never exactly 0
     model.modelV2.orientationRate = orate
     model.modelV2.init('leadsV3', 3)   # long_mpc reads leadsV3[0] and [1]
     model.modelV2.action.desiredAcceleration = float(self.accel + 0.5)   # the model wants to keep going (worst case)
