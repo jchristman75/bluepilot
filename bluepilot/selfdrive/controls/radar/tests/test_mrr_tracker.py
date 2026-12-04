@@ -1,4 +1,5 @@
 """BluePilot: raw Delphi MRR (CAN-FD 'FORD_CADS_64') tracker - parsing round trip and track behavior."""
+import unittest
 import math
 
 import numpy as np
@@ -33,46 +34,47 @@ def run(tr, scans):
   return out
 
 
-def test_parse_round_trip():
-  tr = MrrTracker(BUS)
-  tr.update(scan_frames([(60.0, 1.2, -5.0), (30.0, -2.0, 0.5)], 2, 0))
-  dets = tr.detections()
-  got = sorted(map(tuple, np.round(dets, 1)))
-  assert got == [(30.0, -2.0, 0.5), (60.0, 1.2, -5.0)]
+class TestMrrTracker(unittest.TestCase):
+  def test_parse_round_trip(self):
+    tr = MrrTracker(BUS)
+    tr.update(scan_frames([(60.0, 1.2, -5.0), (30.0, -2.0, 0.5)], 2, 0))
+    dets = tr.detections()
+    got = sorted(map(tuple, np.round(dets, 1)))
+    assert got == [(30.0, -2.0, 0.5), (60.0, 1.2, -5.0)]
+
+  def test_stopped_car_is_confirmed_and_keeps_its_id_through_dropouts(self):
+    # closing on a stopped car at 15 m/s from 130 m; every 3rd scan misses it
+    rng = np.random.default_rng(0)
+    scans = []
+    for n in range(60):
+      d = 130.0 - 15.0 * 0.05 * n
+      car = [] if n % 3 == 2 else [(d + rng.normal(0, 0.2), 0.3 + rng.normal(0, 0.1), -15.0)]
+      scans.append(car)
+    out = run(MrrTracker(BUS), scans)
+    assert not out[3]                     # not reported before it is confirmed
+    ids = {t.trackId for frame in out[10:] for t in frame}
+    assert len(ids) == 1 and min(ids) >= RAW_ID_BASE
+    last = out[-1][0]
+    assert abs(last.vRel + 15.0) < 0.3 and abs(last.dRel - (130.0 - 15.0 * 0.05 * 59)) < 1.5
+
+  def test_one_scan_clutter_is_never_reported(self):
+    rng = np.random.default_rng(1)
+    scans = [[(rng.uniform(5, 150), rng.uniform(-10, 10), rng.uniform(-20, 20)) for _ in range(40)] for _ in range(40)]
+    out = run(MrrTracker(BUS), scans)
+    assert sum(len(f) for f in out) == 0
+
+  def test_two_cars_side_by_side_are_two_tracks(self):
+    scans = [[(50.0 - 0.1 * n, 0.0, -2.0), (50.0 - 0.1 * n, 3.6, -2.0)] for n in range(20)]
+    out = run(MrrTracker(BUS), scans)
+    assert len(out[-1]) == 2
+    assert sorted(round(t.yRel) for t in out[-1]) == [0, 4]
+
+  def test_detections_of_one_car_merge_into_one_track(self):
+    # a car returns 3 detections a scan (bumper, wheels): one object, one track
+    scans = [[(40.0, 0.0, -1.0), (41.5, 0.6, -1.1), (40.8, -0.7, -0.9)] for _ in range(15)]
+    out = run(MrrTracker(BUS), scans)
+    assert len(out[-1]) == 1
 
 
-def test_stopped_car_is_confirmed_and_keeps_its_id_through_dropouts():
-  # closing on a stopped car at 15 m/s from 130 m; every 3rd scan misses it
-  rng = np.random.default_rng(0)
-  scans = []
-  for n in range(60):
-    d = 130.0 - 15.0 * 0.05 * n
-    car = [] if n % 3 == 2 else [(d + rng.normal(0, 0.2), 0.3 + rng.normal(0, 0.1), -15.0)]
-    scans.append(car)
-  out = run(MrrTracker(BUS), scans)
-  assert not out[3]                     # not reported before it is confirmed
-  ids = {t.trackId for frame in out[10:] for t in frame}
-  assert len(ids) == 1 and min(ids) >= RAW_ID_BASE
-  last = out[-1][0]
-  assert abs(last.vRel + 15.0) < 0.3 and abs(last.dRel - (130.0 - 15.0 * 0.05 * 59)) < 1.5
-
-
-def test_one_scan_clutter_is_never_reported():
-  rng = np.random.default_rng(1)
-  scans = [[(rng.uniform(5, 150), rng.uniform(-10, 10), rng.uniform(-20, 20)) for _ in range(40)] for _ in range(40)]
-  out = run(MrrTracker(BUS), scans)
-  assert sum(len(f) for f in out) == 0
-
-
-def test_two_cars_side_by_side_are_two_tracks():
-  scans = [[(50.0 - 0.1 * n, 0.0, -2.0), (50.0 - 0.1 * n, 3.6, -2.0)] for n in range(20)]
-  out = run(MrrTracker(BUS), scans)
-  assert len(out[-1]) == 2
-  assert sorted(round(t.yRel) for t in out[-1]) == [0, 4]
-
-
-def test_detections_of_one_car_merge_into_one_track():
-  # a car returns 3 detections a scan (bumper, wheels): one object, one track
-  scans = [[(40.0, 0.0, -1.0), (41.5, 0.6, -1.1), (40.8, -0.7, -0.9)] for _ in range(15)]
-  out = run(MrrTracker(BUS), scans)
-  assert len(out[-1]) == 1
+if __name__ == "__main__":
+  unittest.main()

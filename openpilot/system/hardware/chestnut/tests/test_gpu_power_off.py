@@ -1,6 +1,8 @@
 # BluePilot: offroad eGPU PCIe power off (system/hardware/chestnut/monitoring.py)
+import unittest
 import struct
 import threading
+from unittest import mock
 
 from openpilot.system.hardware.chestnut import monitoring
 from openpilot.system.hardware.chestnut.monitoring import (GPU_OFF_MAX_ATTEMPTS, GPU_OFF_RETRY_FRAMES,
@@ -9,44 +11,6 @@ from openpilot.system.hardware.chestnut.monitoring import (GPU_OFF_MAX_ATTEMPTS,
 
 def feed(gate, n, current_ma, idle=True, valid=True):
   return [i for i in range(n) if gate.update(idle, valid, current_ma)]
-
-
-def test_waits_for_settled_draw():
-  gate = GpuPowerOff()
-  assert feed(gate, GPU_OFF_SETTLE_FRAMES - 1, 1640) == []
-  assert feed(gate, 1, 1640) == [0]
-
-
-def test_not_idle_or_off_or_invalid():
-  assert feed(GpuPowerOff(), 100, 1640, idle=False) == []
-  assert feed(GpuPowerOff(), 100, 50) == []
-  assert feed(GpuPowerOff(), 100, 1640, valid=False) == []
-
-
-def test_wedged_gpu_is_powered_off():
-  assert feed(GpuPowerOff(), GPU_OFF_SETTLE_FRAMES, 1400) == [GPU_OFF_SETTLE_FRAMES - 1]
-
-
-def test_retries_when_ignored_then_gives_up():
-  gate = GpuPowerOff()
-  sends = feed(gate, GPU_OFF_SETTLE_FRAMES + GPU_OFF_RETRY_FRAMES * 10, 1640)
-  assert len(sends) == GPU_OFF_MAX_ATTEMPTS
-  assert sends[1] - sends[0] == GPU_OFF_RETRY_FRAMES
-
-
-def test_later_manual_power_on_left_alone():
-  gate = GpuPowerOff()
-  assert len(feed(gate, GPU_OFF_SETTLE_FRAMES, 1640)) == 1
-  feed(gate, 5, 50)  # the off took effect
-  assert feed(gate, 500, 1640) == []  # e.g. compile_modeld's link_up
-
-
-def test_new_offroad_period_rearms():
-  gate = GpuPowerOff()
-  feed(gate, GPU_OFF_SETTLE_FRAMES, 1640)
-  feed(gate, 5, 50)
-  feed(gate, 5, 1640, idle=False)  # drive
-  assert len(feed(gate, GPU_OFF_SETTLE_FRAMES, 1640)) == 1
 
 
 class FakeHandle:
@@ -79,10 +43,10 @@ class StaleGpuStateSM:
     pass
 
 
-def run_thread(monkeypatch, idle, frames=GPU_OFF_SETTLE_FRAMES + 20, after_drive=False):
+def run_thread(patch, idle, frames=GPU_OFF_SETTLE_FRAMES + 20, after_drive=False):
   end_event = threading.Event()
   if after_drive:
-    monkeypatch.setattr(monitoring.messaging, "SubMaster", StaleGpuStateSM)
+    patch(monitoring.messaging, "SubMaster", StaleGpuStateSM)
   handle = FakeHandle(end_event, frames)
 
   class Ctx:
@@ -90,10 +54,10 @@ def run_thread(monkeypatch, idle, frames=GPU_OFF_SETTLE_FRAMES + 20, after_drive
     def __exit__(self, *a): return False
     def openByVendorIDAndProductID(self, *a, **k): return handle
 
-  monkeypatch.setattr(monitoring.usb1, "USBContext", Ctx)
-  monkeypatch.setattr(monitoring, "get_usb_state", lambda: [{"vendorId": 0x3801, "productId": 0x0001,
+  patch(monitoring.usb1, "USBContext", Ctx)
+  patch(monitoring, "get_usb_state", lambda: [{"vendorId": 0x3801, "productId": 0x0001,
                                                              "product": monitoring.CHESTNUT_USB_PRODUCT}])
-  monkeypatch.setattr(end_event, "wait", lambda t=None: end_event.is_set())
+  patch(end_event, "wait", lambda t=None: end_event.is_set())
   gpu_idle = threading.Event()
   if idle:
     gpu_idle.set()
@@ -101,16 +65,56 @@ def run_thread(monkeypatch, idle, frames=GPU_OFF_SETTLE_FRAMES + 20, after_drive
   return handle
 
 
-def test_thread_powers_off_once_when_idle(monkeypatch):
-  handle = run_thread(monkeypatch, idle=True)
-  assert handle.writes == [(0x40, 0xF3, 0)]
-  assert handle.current_ma == 50
+class TestGpuPowerOff(unittest.TestCase):
+  def patch(self, target, name, value):
+    p = mock.patch.object(target, name, value)
+    p.start()
+    self.addCleanup(p.stop)
+
+  def test_waits_for_settled_draw(self):
+    gate = GpuPowerOff()
+    assert feed(gate, GPU_OFF_SETTLE_FRAMES - 1, 1640) == []
+    assert feed(gate, 1, 1640) == [0]
+
+  def test_not_idle_or_off_or_invalid(self):
+    assert feed(GpuPowerOff(), 100, 1640, idle=False) == []
+    assert feed(GpuPowerOff(), 100, 50) == []
+    assert feed(GpuPowerOff(), 100, 1640, valid=False) == []
+
+  def test_wedged_gpu_is_powered_off(self):
+    assert feed(GpuPowerOff(), GPU_OFF_SETTLE_FRAMES, 1400) == [GPU_OFF_SETTLE_FRAMES - 1]
+
+  def test_retries_when_ignored_then_gives_up(self):
+    gate = GpuPowerOff()
+    sends = feed(gate, GPU_OFF_SETTLE_FRAMES + GPU_OFF_RETRY_FRAMES * 10, 1640)
+    assert len(sends) == GPU_OFF_MAX_ATTEMPTS
+    assert sends[1] - sends[0] == GPU_OFF_RETRY_FRAMES
+
+  def test_later_manual_power_on_left_alone(self):
+    gate = GpuPowerOff()
+    assert len(feed(gate, GPU_OFF_SETTLE_FRAMES, 1640)) == 1
+    feed(gate, 5, 50)  # the off took effect
+    assert feed(gate, 500, 1640) == []  # e.g. compile_modeld's link_up
+
+  def test_new_offroad_period_rearms(self):
+    gate = GpuPowerOff()
+    feed(gate, GPU_OFF_SETTLE_FRAMES, 1640)
+    feed(gate, 5, 50)
+    feed(gate, 5, 1640, idle=False)  # drive
+    assert len(feed(gate, GPU_OFF_SETTLE_FRAMES, 1640)) == 1
+
+  def test_thread_powers_off_once_when_idle(self):
+    handle = run_thread(self.patch, idle=True)
+    assert handle.writes == [(0x40, 0xF3, 0)]
+    assert handle.current_ma == 50
+
+  def test_thread_powers_off_after_a_drive(self):
+    handle = run_thread(self.patch, idle=True, after_drive=True)
+    assert handle.writes == [(0x40, 0xF3, 0)]
+
+  def test_thread_leaves_gpu_on_when_not_idle(self):
+    assert run_thread(self.patch, idle=False).writes == []
 
 
-def test_thread_powers_off_after_a_drive(monkeypatch):
-  handle = run_thread(monkeypatch, idle=True, after_drive=True)
-  assert handle.writes == [(0x40, 0xF3, 0)]
-
-
-def test_thread_leaves_gpu_on_when_not_idle(monkeypatch):
-  assert run_thread(monkeypatch, idle=False).writes == []
+if __name__ == "__main__":
+  unittest.main()

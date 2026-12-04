@@ -4,6 +4,7 @@ The panels snapshot pins the whole /api/panels output for a fixed device (comma 
 op long). Regenerate it only for an intended change:
   python -m bluepilot.backend.tests.test_settings_panels --regen
 """
+import unittest
 import json
 import os
 import sys
@@ -22,26 +23,10 @@ def build():
   return {'list': settings_panels.list_panels(panels), 'panels': panels}
 
 
-def test_panels_match_snapshot():
-  with open(SNAPSHOT) as f:
-    expected = json.load(f)
-  assert json.loads(json.dumps(build())) == expected
 
 
-def test_bluepilot_params_are_the_ford_settings():
-  from bluepilot.backend.params.settings_panels import ford_setting_keys
-  keys = ford_setting_keys()
-  assert len(keys) > 50
-  assert {'disable_ford_radar_UI', 'vbatt_pause_charging', 'mici_hide_onroad_fade'} <= keys
-  assert params_manager.categorize_param('IsOffroad') == 'System'
 
 
-def test_param_metadata_comes_from_params_keys_h():
-  types = params_manager._load_param_type_cache()
-  attrs = params_manager._load_param_attributes_cache()
-  assert len(types) > 300 and len(attrs) > 300
-  assert types['BPCarGps'] == 'bool' and types['vbatt_pause_charging'] == 'float'
-  assert 'PERSISTENT' in attrs['BPCarGps']
 
 
 if __name__ == '__main__' and '--regen' in sys.argv:
@@ -50,22 +35,45 @@ if __name__ == '__main__' and '--regen' in sys.argv:
   print('wrote', SNAPSHOT)
 
 
-def test_rules_fold_capabilities_and_negate():
-  conv = settings_panels.convert_rule
-  caps = {'device_type': 'mici'}
-  assert conv({'type': 'capability', 'field': 'device_type', 'equals': 'mici'}, caps).always
-  assert conv({'type': 'capability', 'field': 'device_type', 'equals': 'tici'}, caps).never
-  assert conv({'type': 'not', 'condition': {'type': 'capability', 'field': 'device_type', 'equals': 'mici'}}, caps).never
-  assert conv({'type': 'not', 'condition': {'type': 'param', 'key': 'X', 'equals': True}}, caps).cond == {'paramIsFalse': 'X'}
-  # all(): a NEVER part makes the whole rule NEVER; ALWAYS parts drop out
-  r = conv({'type': 'all', 'conditions': [{'type': 'offroad_only'},
-                                          {'type': 'capability', 'field': 'device_type', 'equals': 'mici'}]}, caps)
-  assert r.cond == {'isOffroad': True}
-  # a rule the web conditions can't express never blocks
-  assert conv({'type': 'param_compare', 'key': 'X', 'op': '>=', 'value': 1}, caps).always
+class TestSettingsPanels(unittest.TestCase):
+  def test_panels_match_snapshot(self):
+    with open(SNAPSHOT) as f:
+      expected = json.load(f)
+    assert json.loads(json.dumps(build())) == expected
+
+  def test_bluepilot_params_are_the_ford_settings(self):
+    from bluepilot.backend.params.settings_panels import ford_setting_keys
+    keys = ford_setting_keys()
+    assert len(keys) > 50
+    assert {'disable_ford_radar_UI', 'vbatt_pause_charging', 'mici_hide_onroad_fade'} <= keys
+    assert params_manager.categorize_param('IsOffroad') == 'System'
+
+  def test_param_metadata_comes_from_params_keys_h(self):
+    types = params_manager._load_param_type_cache()
+    attrs = params_manager._load_param_attributes_cache()
+    assert len(types) > 300 and len(attrs) > 300
+    assert types['BPCarGps'] == 'bool' and types['vbatt_pause_charging'] == 'float'
+    assert 'PERSISTENT' in attrs['BPCarGps']
+
+  def test_rules_fold_capabilities_and_negate(self):
+    conv = settings_panels.convert_rule
+    caps = {'device_type': 'mici'}
+    assert conv({'type': 'capability', 'field': 'device_type', 'equals': 'mici'}, caps).always
+    assert conv({'type': 'capability', 'field': 'device_type', 'equals': 'tici'}, caps).never
+    assert conv({'type': 'not', 'condition': {'type': 'capability', 'field': 'device_type', 'equals': 'mici'}}, caps).never
+    assert conv({'type': 'not', 'condition': {'type': 'param', 'key': 'X', 'equals': True}}, caps).cond == {'paramIsFalse': 'X'}
+    # all(): a NEVER part makes the whole rule NEVER; ALWAYS parts drop out
+    r = conv({'type': 'all', 'conditions': [{'type': 'offroad_only'},
+                                            {'type': 'capability', 'field': 'device_type', 'equals': 'mici'}]}, caps)
+    assert r.cond == {'isOffroad': True}
+    # a rule the web conditions can't express never blocks
+    assert conv({'type': 'param_compare', 'key': 'X', 'op': '>=', 'value': 1}, caps).always
+
+  def test_blocked_or_unavailable_item_is_disabled(self):
+    item = {'key': 'X', 'widget': 'toggle', 'title': 'X', 'blocked': True}
+    c = settings_panels.convert_item(item, {}, {})
+    assert c['disabled'] is True and 'enableConditions' not in c
 
 
-def test_blocked_or_unavailable_item_is_disabled():
-  item = {'key': 'X', 'widget': 'toggle', 'title': 'X', 'blocked': True}
-  c = settings_panels.convert_item(item, {}, {})
-  assert c['disabled'] is True and 'enableConditions' not in c
+if __name__ == "__main__":
+  unittest.main()

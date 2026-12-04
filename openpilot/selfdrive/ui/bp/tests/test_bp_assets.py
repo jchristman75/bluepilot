@@ -19,6 +19,7 @@ LIST_ICON = re.compile(r"""\bicon=["']([\w.-]+\.png)["']""")  # list_view items 
 MOVED = {
   "icons_mici/settings/car_icon.png": "bluepilot/assets/icons_mici/settings/car_icon.png",
   "images/button_fan.png": "bluepilot/assets/images/button_fan.png",
+  "images/spinner_bluepilot.png": "bluepilot/assets/images/spinner_bluepilot.png",
   "offroad/icon_debug.png": "bluepilot/assets/offroad/icon_debug.png",
   "offroad/icon_flag.png": "bluepilot/assets/offroad/icon_flag.png",
   "offroad/icon_settings.png": "bluepilot/assets/offroad/icon_settings.png",
