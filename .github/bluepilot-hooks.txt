@@ -80,3 +80,4 @@ openpilot/system/hardware/chestnut/flash.py                                     
 openpilot/system/hardware/chestnut/monitoring.py                                         # eGPU supply monitoring and offroad power off
 openpilot/system/hardware/power_monitoring.py                                            # 12V battery limit setting
 openpilot/system/ui/lib/multilang.py                                                     # BluePilot name in user-visible text (branding_bp)
+openpilot/sunnypilot/modeld_v2/blendful.py                                               # in-lane nudge input and the one-line sharp-turn limit
