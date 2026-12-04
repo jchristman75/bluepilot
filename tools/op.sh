@@ -105,12 +105,15 @@ function op_check_git() {
   fi
 
   echo "Checking for LFS client..."
-  local lfs_client
-  lfs_client="$(git -C "$OPENPILOT_ROOT" rev-parse --path-format=absolute --git-common-dir)/lfs.py"
+  local common_dir process client
+  common_dir="$(git -C "$OPENPILOT_ROOT" rev-parse --path-format=absolute --git-common-dir)"
+  process="$(git -C "$OPENPILOT_ROOT" config --get filter.lfs.process || true)"
+  client="${process#\"}"
+  client="${client%%\"*}"
+  client="${client//\$(git rev-parse --git-common-dir)/$common_dir}"
   if [[ -z "$(git -C "$OPENPILOT_ROOT" ls-files ':(attr:filter=lfs)')" ]]; then
     echo -e " ↳ [${GREEN}✔${NC}] no LFS files in this checkout."
-  elif cmp -s "$OPENPILOT_ROOT/lfs.py" "$lfs_client" &&
-       [[ "$(git -C "$OPENPILOT_ROOT" config --get filter.lfs.process)" == '"$(git rev-parse --git-common-dir)/lfs.py" filter-process' ]]; then
+  elif [[ -n "$client" && -x "$client" ]]; then
     echo -e " ↳ [${GREEN}✔${NC}] LFS client installed."
   else
     echo -e " ↳ [${RED}✗${NC}] LFS client missing or outdated! Run 'op setup'"
