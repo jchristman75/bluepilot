@@ -1,4 +1,4 @@
-"""Smooth following inside the real LongitudinalPlanner and MPC, closed loop behind a lead."""
+"""Closer follow time (BPSmoothFollow) inside the real LongitudinalPlanner and MPC, closed loop behind a lead."""
 import unittest
 from openpilot.bluepilot.tests.bp_approx import approx
 import numpy as np
@@ -26,13 +26,11 @@ def bus(t):
 
 
 class TestFollowSmoothPlannerBp(unittest.TestCase):
-  def test_following_a_wobbling_bus_is_calmer_and_a_little_closer(self):
+  def test_following_a_wobbling_bus_is_a_little_closer(self):
     off = run(OFF, 15.6, 30.0, None, secs=120.0, lead_fn=bus)
     on = run(ON, 15.6, 30.0, None, secs=120.0, lead_fn=bus)
     s = slice(int(40 / 0.05), None)                                  # after the start-up transient
-    assert on['a'][s].std() < off['a'][s].std()                      # calmer
     assert np.median(on['tgap'][s]) < np.median(off['tgap'][s]) - 0.05  # and a little closer in time
-    assert on['a'][s].std() < 0.8 * off['a'][s].std()                # a real reduction, not noise
     assert on['gmin'] > 15.0 and not on['fcw']
 
   def test_a_lead_that_brakes_hard_is_still_safe(self):
@@ -57,7 +55,8 @@ class TestFollowSmoothPlannerBp(unittest.TestCase):
   def test_the_follow_gap_scale_param_is_honored_and_clamped(self):
     mild = run({**ON, 'BPFollowGapScale': 1.0}, 15.6, 38.0, None, secs=40.0, lead_fn=lambda t: 15.6)
     tight = run({**ON, 'BPFollowGapScale': 0.7}, 15.6, 38.0, None, secs=40.0, lead_fn=lambda t: 15.6)
-    too_tight = run({**ON, 'BPFollowGapScale': 0.3}, 15.6, 38.0, None, secs=40.0, lead_fn=lambda t: 15.6)   # clamped to 0.6 (the floor then gives the same 1.0 s)
+    # clamped to 0.6 (the floor then gives the same 1.0 s)
+    too_tight = run({**ON, 'BPFollowGapScale': 0.3}, 15.6, 38.0, None, secs=40.0, lead_fn=lambda t: 15.6)
     assert tight['gap'][-1] < mild['gap'][-1] - 3.0
     assert too_tight['gap'][-1] == approx(tight['gap'][-1], abs=0.5)
 

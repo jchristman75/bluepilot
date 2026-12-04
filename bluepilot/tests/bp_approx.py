@@ -3,7 +3,7 @@ import math
 
 
 class approx:
-  def __init__(self, expected, rel=1e-6, abs=1e-12):
+  def __init__(self, expected, rel=1e-6, abs=1e-12):  # noqa: A002 (pytest.approx's kwarg name)
     self.expected, self.rel, self.abs = expected, rel, abs
 
   def __eq__(self, other):

@@ -2713,14 +2713,14 @@
         {
           "key": "BPSmoothFollow",
           "widget": "toggle",
-          "title": "[Longitudinal] Smooth Following (Closer Gap)",
-          "description": "Average the lead car speed and follow a little closer for calmer following."
+          "title": "[Longitudinal] Closer Follow (Closer Gap)",
+          "description": "Follow a little closer (a scaled-down follow time). The lead passes through unchanged."
         },
         {
           "key": "BPFollowGapScale",
           "widget": "option",
           "title": "[Longitudinal] Follow Gap Scale",
-          "description": "Follow time as a fraction of the driving personality's (floored at 1.0 s). 0.6 is closest, 1.0 is stock. Needs Smooth Following.",
+          "description": "Follow time as a fraction of the driving personality's (floored at 1.0 s). 0.6 is closest, 1.0 is stock. Needs Closer Follow.",
           "min": 0.6,
           "max": 1.0,
           "step": 0.05,

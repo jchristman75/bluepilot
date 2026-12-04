@@ -106,7 +106,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-      # BluePilot: follow-time override while changing lanes (None = stock), and smoother, slightly closer following (BPSmoothFollow)
+      # BluePilot: follow-time override while changing lanes (None = stock), and a closer follow time (BPSmoothFollow)
       t_follow = self.lane_change_gap.t_follow(sm, personality) if self.lane_change_gap is not None else None
       radar_state = sm['radarState']
       if self.follow_smooth is not None:

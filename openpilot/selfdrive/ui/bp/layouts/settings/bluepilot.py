@@ -724,8 +724,8 @@ class BluePilotLayout(Widget):
     )
 
     self._smooth_follow = toggle_item(
-      lambda: tr("Smooth Following (Closer Gap)"),
-      lambda: tr("Behind a car that speeds up and slows down (a bus), follow its average speed instead of every wobble, and keep a slightly closer follow time. Hard braking and cut-ins are unchanged."),  # noqa: E501
+      lambda: tr("Closer Follow (Closer Gap)"),
+      lambda: tr("Follow a little closer (a scaled-down follow time). The lead passes through unchanged."),
       initial_state=self._safe_get_bool(self._params, "BPSmoothFollow"),
       callback=lambda state: self._toggle_callback(state, "BPSmoothFollow"),
       icon="chffr_wheel.png"

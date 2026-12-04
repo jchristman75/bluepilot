@@ -1851,13 +1851,13 @@
        "type": "toggle"
       },
       {
-       "desc": "Average the lead car speed and follow a little closer for calmer following.",
+       "desc": "Follow a little closer (a scaled-down follow time). The lead passes through unchanged.",
        "param": "BPSmoothFollow",
-       "title": "Smooth Following (Closer Gap)",
+       "title": "Closer Follow (Closer Gap)",
        "type": "toggle"
       },
       {
-       "desc": "Follow time as a fraction of the driving personality's (floored at 1.0 s). 0.6 is closest, 1.0 is stock. Needs Smooth Following.",
+       "desc": "Follow time as a fraction of the driving personality's (floored at 1.0 s). 0.6 is closest, 1.0 is stock. Needs Closer Follow.",
        "enableConditions": {
         "paramIsTrue": "BPSmoothFollow"
        },
