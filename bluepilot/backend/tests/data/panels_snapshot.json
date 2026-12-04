@@ -1478,6 +1478,31 @@
        }
       },
       {
+       "desc": "Above 40 mph, damp the small, quick steering corrections that make the car weave on a straight road. Real curves, lane changes, blinkers and your own steering are not smoothed. Adds a little lag to small corrections.",
+       "param": "BPHighwaySmoothing",
+       "title": "Highway Smoothing (Angle)",
+       "type": "toggle",
+       "visibleConditions": {
+        "paramValueEquals": {
+         "FordPrefLateralControl": "1"
+        }
+       }
+      },
+      {
+       "desc": "0.1 = strongest smoothing, 1.0 = none. Start at 0.7 and lower it if the weave remains.",
+       "increment": 0.05,
+       "max": 1.0,
+       "min": 0.1,
+       "param": "BPHighwaySmoothingGain",
+       "title": "Highway Smoothing Strength (Angle)",
+       "type": "float",
+       "visibleConditions": {
+        "paramValueEquals": {
+         "FordPrefLateralControl": "1"
+        }
+       }
+      },
+      {
        "desc": "Scales steering during a lane change in angle mode. Values >1.0 boost it.",
        "increment": 0.05,
        "max": 1.5,
@@ -1813,55 +1838,89 @@
     {
      "controls": [
       {
-       "desc": "Replace the engage and disengage sounds with the selected sound pack. For these sound changes to take effect, you will need to reboot your device.",
-       "enableConditions": {
-        "isOffroad": true
-       },
-       "param": "BPUseCustomSounds",
+       "desc": "Slow down with regen first, as the stock car does. Mach-E and other hybrids/EVs with openpilot longitudinal.",
+       "param": "BPLongRegenBlend",
        "requiresReboot": true,
-       "title": "Use Custom Engage/Disengage Sounds",
+       "title": "Regen Coasting (Stock-Like Decel)",
        "type": "toggle"
       },
       {
-       "desc": "Choose the sound pack played when openpilot engages or disengages. For these sound changes to take effect, you will need to reboot your device.",
+       "desc": "On the highway, approach a far lead with the decel time-to-impact needs plus a safe margin, not the follow-gap panic. Emergencies are left to the planner.",
+       "param": "BPSoftApproach",
+       "title": "Soft Highway Approach",
+       "type": "toggle"
+      },
+      {
+       "desc": "Average the lead car speed and follow a little closer for calmer following.",
+       "param": "BPSmoothFollow",
+       "title": "Smooth Following (Closer Gap)",
+       "type": "toggle"
+      },
+      {
+       "desc": "Follow time as a fraction of the driving personality's (floored at 1.0 s). 0.6 is closest, 1.0 is stock. Needs Smooth Following.",
        "enableConditions": {
-        "allConditionsTrue": [
-         {
-          "isOffroad": true
-         },
-         {
-          "paramIsTrue": "BPUseCustomSounds"
-         }
-        ]
+        "paramIsTrue": "BPSmoothFollow"
        },
-       "options": [
-        {
-         "label": "Comma 4",
-         "name": "Comma 4",
-         "value": "0"
-        },
-        {
-         "label": "Comma 3x",
-         "name": "Comma 3x",
-         "value": "1"
-        },
-        {
-         "label": "Tesla",
-         "name": "Tesla",
-         "value": "2"
-        }
-       ],
-       "param": "BPCustSoundsSelection",
+       "increment": 0.05,
+       "max": 1.0,
+       "min": 0.6,
+       "param": "BPFollowGapScale",
+       "title": "Follow Gap Scale",
+       "type": "float"
+      },
+      {
+       "desc": "Use a shorter follow gap while signaling out of the lane.",
+       "param": "BPLaneChangeCloseGap",
+       "title": "Close Gap on Lane Change",
+       "type": "toggle"
+      },
+      {
+       "desc": "Slow for curves the steering cannot hold. Uses the Smart Cruise Control vision slot.",
+       "param": "BPCurveSpeedLimit",
+       "title": "Curve Speed Limit",
+       "type": "toggle"
+      },
+      {
+       "desc": "Also learn the lateral acceleration you are comfortable with. Needs Curve Speed Limit.",
+       "enableConditions": {
+        "paramIsTrue": "BPCurveSpeedLimit"
+       },
+       "param": "BPCurveLearnComfort",
+       "title": "Learn Curve Comfort",
+       "type": "toggle"
+      },
+      {
+       "desc": "Use the raw Delphi radar tracks for lead selection. CAN-FD Fords only.",
+       "param": "BPRawRadar",
        "requiresReboot": true,
-       "title": "Engage/Disengage Sound",
-       "type": "segmented_control"
+       "title": "Full Radar Tracking (CAN-FD Fords)",
+       "type": "toggle"
+      },
+      {
+       "desc": "Ignore the Ford radar and use the camera model only for leads.",
+       "param": "disable_ford_radar_UI",
+       "requiresReboot": true,
+       "title": "Disable Ford Radar (Vision-Only Leads)",
+       "type": "toggle"
       }
      ],
-     "groupName": "audio",
-     "title": "Audio"
+     "groupName": "longitudinal",
+     "title": "Longitudinal"
     },
     {
      "controls": [
+      {
+       "desc": "Show the HV battery temperature icon with the coolant heating or cooling arrow (comma 4).",
+       "param": "BPShowBatteryTemp",
+       "title": "Show Battery Temp (C4)",
+       "type": "toggle"
+      },
+      {
+       "desc": "Color the speed and steering wheel icon while braking: orange for regen, red for friction.",
+       "param": "ShowBrakeStatus",
+       "title": "Show Brake Status",
+       "type": "toggle"
+      },
       {
        "desc": "Hide the colored status border around the driving view.",
        "param": "BPHideOnroadBorder",
@@ -2104,9 +2163,66 @@
     {
      "controls": [
       {
+       "desc": "Replace the engage and disengage sounds with the selected sound pack. For these sound changes to take effect, you will need to reboot your device.",
+       "enableConditions": {
+        "isOffroad": true
+       },
+       "param": "BPUseCustomSounds",
+       "requiresReboot": true,
+       "title": "Use Custom Engage/Disengage Sounds",
+       "type": "toggle"
+      },
+      {
+       "desc": "Choose the sound pack played when openpilot engages or disengages. For these sound changes to take effect, you will need to reboot your device.",
+       "enableConditions": {
+        "allConditionsTrue": [
+         {
+          "isOffroad": true
+         },
+         {
+          "paramIsTrue": "BPUseCustomSounds"
+         }
+        ]
+       },
+       "options": [
+        {
+         "label": "Comma 4",
+         "name": "Comma 4",
+         "value": "0"
+        },
+        {
+         "label": "Comma 3x",
+         "name": "Comma 3x",
+         "value": "1"
+        },
+        {
+         "label": "Tesla",
+         "name": "Tesla",
+         "value": "2"
+        }
+       ],
+       "param": "BPCustSoundsSelection",
+       "requiresReboot": true,
+       "title": "Engage/Disengage Sound",
+       "type": "segmented_control"
+      }
+     ],
+     "groupName": "audio",
+     "title": "Audio"
+    },
+    {
+     "controls": [
+      {
        "desc": "Use stock longitudinal logic instead of BluePilot TTC/coasting tuning.",
        "param": "disable_BP_long_UI",
        "title": "Bypass BP Longitudinal Control",
+       "type": "toggle"
+      },
+      {
+       "desc": "Slow with regen like stock Ford ACC, down to -0.9 m/s^2, and use the friction brakes only for firmer braking. Turning it on takes effect after a restart; turning it off is immediate.",
+       "param": "BPLongRegenBlend",
+       "requiresReboot": true,
+       "title": "Regen Coasting (Stock-Like Decel)",
        "type": "toggle"
       },
       {
@@ -2120,6 +2236,13 @@
        "param": "disable_ford_radar_UI",
        "requiresReboot": true,
        "title": "Disable Ford Radar (Vision-Only Leads)",
+       "type": "toggle"
+      },
+      {
+       "desc": "Track every radar return, not just the one object Ford's collision system picks, so stopped cars ahead are seen sooner and braking starts earlier and gentler. Mach-E, F-150, Lightning and Ranger. Ignored when Ford radar is disabled.",
+       "param": "BPRawRadar",
+       "requiresReboot": true,
+       "title": "Full Radar Tracking (CAN-FD Fords)",
        "type": "toggle"
       }
      ],

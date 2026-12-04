@@ -73,7 +73,7 @@ class TestUiFrames(unittest.TestCase):
     self._check("mici", "onroad/", 16 + 15 + 11 + 1)
 
   def test_mici_settings(self):
-    self._check("mici", "settings/", 109)
+    self._check("mici", "settings/", 110)
 
   def test_mici_home_pages(self):
     # the page order, the Driving Models page in each state, the page gone while in view, its tap
