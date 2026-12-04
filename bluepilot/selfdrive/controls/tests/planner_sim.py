@@ -157,6 +157,7 @@ class PlannerSim:
     model.modelV2.meta.laneChangeState, model.modelV2.meta.laneChangeDirection = self.lane_change
     return {'radarState': radar.radarState, 'carState': cs.carState, 'carControl': cc.carControl, 'controlsState': control.controlsState,
             'selfdriveState': ss.selfdriveState, 'modelV2': model.modelV2,
+            'vehicleParameters': messaging.new_message('vehicleParameters').vehicleParameters,
             'carStateSP': messaging.new_message('carStateSP').carStateSP,
             'liveMapDataSP': messaging.new_message('liveMapDataSP').liveMapDataSP,
             'gpsLocation': messaging.new_message('gpsLocation').gpsLocation,
