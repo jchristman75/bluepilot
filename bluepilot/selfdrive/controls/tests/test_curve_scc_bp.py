@@ -58,7 +58,7 @@ def make(params=None, **flags):
 def sm_for(plan, curvature=0.0, blinker=False, brake=False, lead=False):
   x, y = plan
   return {
-    'modelV2': NS(position=NS(x=list(x), y=list(y)), orientationRate=NS(z=[0.0] * 33), velocity=NS(x=[20.0] * 33)),
+    'modelV2': NS(position=NS(x=list(x), y=list(y)), orientationRate=NS(z=[1e-6] * 33), velocity=NS(x=[20.0] * 33)),
     'controlsState': NS(curvature=curvature),
     'carState': NS(leftBlinker=blinker, rightBlinker=False, brakePressed=brake, gasPressed=False),
     'radarState': NS(leadOne=NS(present=lead, dRel=30.0, vLead=20.0)),

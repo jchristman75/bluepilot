@@ -153,7 +153,9 @@ class PlannerSim:
     orate = log.XYZTData.new_message()
     orate.z = [1e-6] * len(T_IDXS)     # the stock SCC-V reads the yaw-rate plan and divides by its max, so never exactly 0
     model.modelV2.orientationRate = orate
-    model.modelV2.init('leadsV3', 3)   # long_mpc reads leadsV3[0] and [1]
+    model.modelV2.init('leadsV3', 3)   # long_mpc reads leadsV3[0] and [1], and a_model over the six lead time steps
+    for ld in model.modelV2.leadsV3:
+      ld.a = [0.0] * 6
     model.modelV2.action.desiredAcceleration = float(self.accel + 0.5)   # the model wants to keep going (worst case)
     model.modelV2.meta.laneChangeState, model.modelV2.meta.laneChangeDirection = self.lane_change
     return {'radarState': radar.radarState, 'carState': cs.carState, 'carControl': cc.carControl, 'controlsState': control.controlsState,
