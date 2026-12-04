@@ -4,9 +4,13 @@ Synthetic multi-segment logs go through a fake LogReader, so the tests pin the f
 extract_drive_stats_from_segments() behavior: what carries across segments, what resets
 per segment, rising-edge event counting, MADS engagement, saturation and loop timing.
 """
+import unittest
+import tempfile
+from pathlib import Path
+from unittest import mock
+from openpilot.bluepilot.tests.bp_approx import approx
 import openpilot.tools.lib.logreader as logreader_mod
 import openpilot.cereal.messaging as messaging
-import pytest
 
 from bluepilot.backend.routes import processing
 
@@ -66,26 +70,6 @@ def segment(t_start, seconds, *, state='enabled', mads=False, v=20.0, saturated_
   return [m.as_reader() for m in msgs]
 
 
-@pytest.fixture
-def run_stats(tmp_path, monkeypatch):
-  """Write placeholder log files and serve the synthetic messages through a fake LogReader."""
-  logs = {}
-
-  def fake_logreader(path):
-    return iter(logs[path])
-
-  monkeypatch.setattr(logreader_mod, 'LogReader', fake_logreader)
-
-  def run(segments):
-    seg_dicts = []
-    for i, (log_name, msgs) in enumerate(segments):
-      d = tmp_path / f'seg{i}'
-      d.mkdir()
-      (d / log_name).write_bytes(b'')
-      logs[str(d / log_name)] = msgs
-      seg_dicts.append({'path': str(d)})
-    return processing.extract_drive_stats_from_segments(seg_dicts)
-  return run
 
 
 USER_DISABLE = {'name': 'buttonCancel', 'userDisable': True}
@@ -124,51 +108,76 @@ EXPECTED = {
 }
 
 
-def test_event_counting(run_stats):
-  s = run_stats(three_segment_drive())
-  assert s['disengagementCount'] == EXPECTED['disengagementCount']
-  assert [d['reason'] for d in s['disengagements']] == EXPECTED['disengagementReasons']
-  assert s['alertCount'] == EXPECTED['alertCount']
-  assert s['laneChanges'] == EXPECTED['laneChanges']
-  assert s['safetyEvents'] == EXPECTED['safetyEvents']
+class TestDriveStats(unittest.TestCase):
+  def make_tmp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    return Path(tmp.name)
+
+  def patch(self, *args, **kw):
+    p = mock.patch.object(*args, **kw)
+    p.start()
+    self.addCleanup(p.stop)
+
+  def setUp(self):
+    tmp_path = self.make_tmp()
+    logs = {}
+    self.patch(logreader_mod, 'LogReader', lambda path: iter(logs[path]))
+
+    def run(segments):
+      seg_dicts = []
+      for i, (log_name, msgs) in enumerate(segments):
+        d = tmp_path / f'seg{i}'
+        d.mkdir()
+        (d / log_name).write_bytes(b'')
+        logs[str(d / log_name)] = msgs
+        seg_dicts.append({'path': str(d)})
+      return processing.extract_drive_stats_from_segments(seg_dicts)
+    self.run_stats = run
+
+  def test_event_counting(self):
+    s = self.run_stats(three_segment_drive())
+    assert s['disengagementCount'] == EXPECTED['disengagementCount']
+    assert [d['reason'] for d in s['disengagements']] == EXPECTED['disengagementReasons']
+    assert s['alertCount'] == EXPECTED['alertCount']
+    assert s['laneChanges'] == EXPECTED['laneChanges']
+    assert s['safetyEvents'] == EXPECTED['safetyEvents']
+
+  def test_saturation_and_loop_timing(self):
+    s = self.run_stats(three_segment_drive())
+    cm = s['controlMetrics']
+    assert cm['steeringSaturated'] == EXPECTED['steeringSaturated']
+    assert cm['maxControlLag'] == approx(50.0, abs=0.5)  # the 50 ms controlsState gap
+    assert 0 < cm['avgControlLag'] < 1.0
+
+  def test_engagement_counts_mads(self):
+    s = self.run_stats(three_segment_drive())
+    # enabled 10 s + MADS 10 s engaged, qlog segment 5 s not engaged; the 2 s gap is not duration
+    assert s['duration'] == approx(25.0, abs=0.1)
+    assert s['opEngagedTime'] == approx(20.0, abs=0.1)
+    assert s['opEngagedPercent'] == approx(80.0, abs=0.5)
+
+  def test_speed(self):
+    s = self.run_stats(three_segment_drive())
+    assert s['maxSpeed'] == approx(27.0 * 2.23694, abs=0.1)
+    assert s['avgSpeed'] == approx(47.0, abs=0.1)  # samples: 21 m/s mean
+
+  def test_bad_segment_is_skipped(self):
+    good = three_segment_drive()
+    broken = [('rlog.zst', [None])]  # .which() on None raises inside the segment loop
+    s = self.run_stats(good[:1] + broken)
+    assert s is not None and s['laneChanges'] == 1
+
+  def test_no_segments(self):
+    assert processing.extract_drive_stats_from_segments([]) is None
+
+  def test_distance_integrates_speed_between_car_states(self):
+    """Was speed x (time since the previous message of ANY type): 0.03 mi here, and 8x low on a
+    real drive (50a: 0.13 mi reported vs 1.02 mi driven). Now integrated between carState samples."""
+    s = self.run_stats(three_segment_drive())
+    true_m = 21.0 * 10 + 26.0 * 10 + 11.0 * 5  # mean speed x time per segment; the gaps aren't driven
+    assert s['distance'] == approx(true_m / 1609.34, abs=0.005)
 
 
-def test_saturation_and_loop_timing(run_stats):
-  s = run_stats(three_segment_drive())
-  cm = s['controlMetrics']
-  assert cm['steeringSaturated'] == EXPECTED['steeringSaturated']
-  assert cm['maxControlLag'] == pytest.approx(50.0, abs=0.5)  # the 50 ms controlsState gap
-  assert 0 < cm['avgControlLag'] < 1.0
-
-
-def test_engagement_counts_mads(run_stats):
-  s = run_stats(three_segment_drive())
-  # enabled 10 s + MADS 10 s engaged, qlog segment 5 s not engaged; the 2 s gap is not duration
-  assert s['duration'] == pytest.approx(25.0, abs=0.1)
-  assert s['opEngagedTime'] == pytest.approx(20.0, abs=0.1)
-  assert s['opEngagedPercent'] == pytest.approx(80.0, abs=0.5)
-
-
-def test_speed(run_stats):
-  s = run_stats(three_segment_drive())
-  assert s['maxSpeed'] == pytest.approx(27.0 * 2.23694, abs=0.1)
-  assert s['avgSpeed'] == pytest.approx(47.0, abs=0.1)  # samples: 21 m/s mean
-
-
-def test_bad_segment_is_skipped(run_stats, monkeypatch):
-  good = three_segment_drive()
-  broken = [('rlog.zst', [None])]  # .which() on None raises inside the segment loop
-  s = run_stats(good[:1] + broken)
-  assert s is not None and s['laneChanges'] == 1
-
-
-def test_no_segments():
-  assert processing.extract_drive_stats_from_segments([]) is None
-
-
-def test_distance_integrates_speed_between_car_states(run_stats):
-  """Was speed x (time since the previous message of ANY type): 0.03 mi here, and 8x low on a
-  real drive (50a: 0.13 mi reported vs 1.02 mi driven). Now integrated between carState samples."""
-  s = run_stats(three_segment_drive())
-  true_m = 21.0 * 10 + 26.0 * 10 + 11.0 * 5  # mean speed x time per segment; the gaps aren't driven
-  assert s['distance'] == pytest.approx(true_m / 1609.34, abs=0.005)
+if __name__ == "__main__":
+  unittest.main()

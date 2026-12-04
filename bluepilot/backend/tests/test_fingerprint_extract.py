@@ -3,10 +3,13 @@
 Both sources must produce the same dict: the live CarParams cached in Params (current route)
 and the carParams message in a segment's log.
 """
+import unittest
+import tempfile
+from pathlib import Path
+from unittest import mock
 import openpilot.cereal.messaging as messaging
 import openpilot.common.params as params_mod
 import openpilot.tools.lib.logreader as logreader_mod
-import pytest
 
 from bluepilot.backend.routes import processing
 
@@ -58,39 +61,51 @@ class FakeParams:
     return self.values.get(key)
 
 
-@pytest.fixture
-def segment(tmp_path, monkeypatch):
-  def make(msgs, log_name='rlog.zst', params=None):
-    d = tmp_path / '00000511--625a4ca2e7--0'
+class TestFingerprintExtract(unittest.TestCase):
+  def make_tmp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    return Path(tmp.name)
+
+  def patch(self, *args, **kw):
+    p = mock.patch.object(*args, **kw)
+    p.start()
+    self.addCleanup(p.stop)
+
+  def setUp(self):
+    self.tmp_path = self.make_tmp()
+
+  def segment(self, msgs, log_name='rlog.zst', params=None):
+    d = self.tmp_path / '00000511--625a4ca2e7--0'
     d.mkdir(exist_ok=True)
     (d / log_name).write_bytes(b'')
-    monkeypatch.setattr(logreader_mod, 'LogReader', lambda p: iter([m.as_reader() for m in msgs]))
-    monkeypatch.setattr(params_mod, 'Params', lambda: FakeParams(params or {}))
+    self.patch(logreader_mod, 'LogReader', lambda p: iter([m.as_reader() for m in msgs]))
+    self.patch(params_mod, 'Params', lambda: FakeParams(params or {}))
     return str(d)
-  return make
+
+  def test_from_log(self):
+    path = self.segment([messaging.new_message('carState'), car_params_msg()])
+    assert processing.extract_fingerprint_from_segment(path) == EXPECTED
+
+  def test_from_cached_car_params_for_current_route(self):
+    from opendbc.car.structs import car
+    cp_bytes = fill(car.CarParams.new_message()).to_bytes()  # how the device stores the CarParams param
+    path = self.segment([], params={'CurrentRoute': '00000511--625a4ca2e7', 'CarParams': cp_bytes})
+    assert processing.extract_fingerprint_from_segment(path) == EXPECTED
+
+  def test_fingerprint_sources(self):
+    for source in ['can', 'fixed']:
+      with self.subTest(source=source):
+        path = self.segment([car_params_msg(source=source, fuzzy=False)])
+        out = processing.extract_fingerprint_from_segment(path)
+        assert out['fingerprintSource'] == source and out['fuzzyFingerprint'] is False
+
+  def test_no_car_params_or_no_log(self):
+    assert processing.extract_fingerprint_from_segment(self.segment([messaging.new_message('carState')])) is None
+    empty = self.tmp_path / 'empty'
+    empty.mkdir()
+    assert processing.extract_fingerprint_from_segment(str(empty)) is None
 
 
-def test_from_log(segment):
-  path = segment([messaging.new_message('carState'), car_params_msg()])
-  assert processing.extract_fingerprint_from_segment(path) == EXPECTED
-
-
-def test_from_cached_car_params_for_current_route(segment):
-  from opendbc.car.structs import car
-  cp_bytes = fill(car.CarParams.new_message()).to_bytes()  # how the device stores the CarParams param
-  path = segment([], params={'CurrentRoute': '00000511--625a4ca2e7', 'CarParams': cp_bytes})
-  assert processing.extract_fingerprint_from_segment(path) == EXPECTED
-
-
-@pytest.mark.parametrize('source', ['can', 'fixed'])
-def test_fingerprint_sources(segment, source):
-  path = segment([car_params_msg(source=source, fuzzy=False)])
-  out = processing.extract_fingerprint_from_segment(path)
-  assert out['fingerprintSource'] == source and out['fuzzyFingerprint'] is False
-
-
-def test_no_car_params_or_no_log(segment, tmp_path):
-  assert processing.extract_fingerprint_from_segment(segment([messaging.new_message('carState')])) is None
-  empty = tmp_path / 'empty'
-  empty.mkdir()
-  assert processing.extract_fingerprint_from_segment(str(empty)) is None
+if __name__ == "__main__":
+  unittest.main()

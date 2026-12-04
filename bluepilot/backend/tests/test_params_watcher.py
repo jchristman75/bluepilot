@@ -1,7 +1,7 @@
 """ParamsWatcher._read_param_value: what the portal broadcasts for each param type."""
+import unittest
 import datetime
 
-import pytest
 
 from bluepilot.backend.params.params_watcher import ParamsWatcher
 
@@ -23,20 +23,23 @@ class FakeParams:
     return bool(self.get(key))
 
 
-@pytest.fixture
-def watcher():
-  w = ParamsWatcher.__new__(ParamsWatcher)
-  w.params = FakeParams()
-  return w
+class TestParamsWatcher(unittest.TestCase):
+  def setUp(self):
+    self.watcher = ParamsWatcher.__new__(ParamsWatcher)
+    self.watcher.params = FakeParams()
+
+  def test_read_param_value(self):
+    for key, expected in [
+      ('BPLongRegenBlend', True), ('IsOffroad', False), ('LongitudinalPersonality', 1), ('vbatt_pause_charging', 12.0),
+      ('GithubUsername', 'jchristman75'), ('BPConnectBackend', 0), ('ApiCache_Device', {'a': 1}),
+      ('DongleId', '34b9c9a331c780da'), ('Empty', None), ('Raw', 'abc'), ('Unknown', None),
+      ('LastUpdateTime', None),   # TIME values aren't broadcast (not JSON)
+      ('NumericString', '123'),   # a STRING param stays a string (was parsed into int 123)
+    ]:
+      with self.subTest(key=key, expected=expected):
+        got = self.watcher._read_param_value(key)
+        assert got == expected and type(got) is type(expected)
 
 
-@pytest.mark.parametrize('key,expected', [
-  ('BPLongRegenBlend', True), ('IsOffroad', False), ('LongitudinalPersonality', 1), ('vbatt_pause_charging', 12.0),
-  ('GithubUsername', 'jchristman75'), ('BPConnectBackend', 0), ('ApiCache_Device', {'a': 1}),
-  ('DongleId', '34b9c9a331c780da'), ('Empty', None), ('Raw', 'abc'), ('Unknown', None),
-  ('LastUpdateTime', None),   # TIME values aren't broadcast (not JSON)
-  ('NumericString', '123'),   # a STRING param stays a string (was parsed into int 123)
-])
-def test_read_param_value(watcher, key, expected):
-  got = watcher._read_param_value(key)
-  assert got == expected and type(got) is type(expected)
+if __name__ == "__main__":
+  unittest.main()
