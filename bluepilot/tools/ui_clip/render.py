@@ -131,7 +131,7 @@ def seed_params(rlog_path: str, overrides: list[str]) -> None:
 
 
 def render(route: str, start: int, end: int, out: Path, overrides: list[str], caption: str | None, windowed: bool = False,
-           chestnut: str | None = None):
+           chestnut: str | None = None, clock: bool = True):
   os.environ.update({"RECORD": "1", "RECORD_OUTPUT": str(out.with_suffix(".mp4"))})
   if not windowed:
     os.environ["OFFSCREEN"] = "1"
@@ -188,7 +188,8 @@ def render(route: str, start: int, end: int, out: Path, overrides: list[str], ca
       if should_render:
         view.render()
         t = start + i / FPS
-        draw_text_box(f"{int(t) // 60:02d}:{int(t) % 60:02d}", gui_app.width - 70, 0, 16, gui_app, font)
+        if clock:
+          draw_text_box(f"{int(t) // 60:02d}:{int(t) % 60:02d}", gui_app.width - 70, 0, 16, gui_app, font)
         if caption == "battery":
           hb = ui_state.sm["carStateBP"].hybridBattery
           if hb.thermalDataAvailable:
@@ -223,11 +224,12 @@ def main():
   ap.add_argument("--shots", default="", help="comma-separated route times (s) to cut PNG screenshots at")
   ap.add_argument("--chestnut", choices=["failed", "loading", "active", "ready", "disconnected", "uncompiled"], default=None,
                   help="force the eGPU state shown (replays cannot reproduce it)")
+  ap.add_argument("--no-clock", action="store_true", help="leave the route-time stamp off the upper right")
   ap.add_argument("--windowed", action="store_true")
   a = ap.parse_args()
   out = Path(a.out).expanduser()
   out.parent.mkdir(parents=True, exist_ok=True)
-  render(a.route, a.start, a.end, out, a.param, a.caption, a.windowed, a.chestnut)
+  render(a.route, a.start, a.end, out, a.param, a.caption, a.windowed, a.chestnut, not a.no_clock)
   video = out.with_suffix(".mp4")
   logger.info("video: %s", video)
   times = [float(x) for x in a.shots.split(",") if x]

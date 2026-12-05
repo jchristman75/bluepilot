@@ -17,6 +17,40 @@ def badge_mode(state: str, watts_enabled: bool) -> str | None:
   return None
 
 
+def usage_fraction(percent: float | None) -> float:
+  """How full the badge's utilization bar is (0..1) for chestnutState.gpuUsagePercent; empty with no data."""
+  if percent is None:
+    return 0.0
+  return min(max(float(percent) / 100.0, 0.0), 1.0)
+
+
+def temp_text(temp_c: float | None) -> str:
+  """The GPU hotspot temperature printed under the badge, whole degrees (C, unit left off to keep it short)."""
+  return f"{round(temp_c)}°" if temp_c is not None and temp_c > 0 else "--°"
+
+
+# Temperature color: green up to 60 C, then through yellow and orange to red at 90 C, red above.
+TEMP_COLOR_STOPS = (
+  (60.0, (60, 220, 100)),   # green
+  (70.0, (255, 220, 0)),    # yellow
+  (80.0, (255, 140, 0)),    # orange
+  (90.0, (255, 45, 35)),    # red
+)
+
+
+def temp_color(temp_c: float | None) -> tuple[int, int, int]:
+  """RGB for the temperature text; white when there's no reading."""
+  if temp_c is None or temp_c <= 0:
+    return (255, 255, 255)
+  if temp_c <= TEMP_COLOR_STOPS[0][0]:
+    return TEMP_COLOR_STOPS[0][1]
+  for (t0, c0), (t1, c1) in zip(TEMP_COLOR_STOPS, TEMP_COLOR_STOPS[1:], strict=False):
+    if temp_c <= t1:
+      f = (temp_c - t0) / (t1 - t0)
+      return tuple(round(a + (b - a) * f) for a, b in zip(c0, c1, strict=True))  # type: ignore[return-value]
+  return TEMP_COLOR_STOPS[-1][1]
+
+
 # the stock chestnut status code (system/hardware/chestnut/status.py) treats the supply as powered at 5 V and above
 POWERED_MV = 5000
 PCIE_L0 = 0x78          # LTSSM value for a trained PCIe link

@@ -415,10 +415,8 @@ sections:
     needs_onroad_cycle: true
   - key: BPShowBatteryTemp
     widget: toggle
-    title: '[Visuals] Show Battery Temp (C4)'
-    description: 'Show the HV battery temperature icon with the coolant heating or cooling arrow (comma 4).'
-    visibility:
-    - $ref: '#/macros/mici_only'
+    title: '[Visuals] Show Battery Temp'
+    description: 'Show the HV battery temperature icon with the coolant heating or cooling arrow.'
   - key: ShowBrakeStatus
     widget: toggle
     title: '[Visuals] Show Brake Status'

@@ -9,6 +9,11 @@ is driving) the orange GPU logo from the home screen shows, whatever the wattage
 Power comes from chestnutState.powerDrawW (hardwared, 10 Hz), which carries the SMU's
 AverageSocketPower that modeld samples. modeld only re-reads the SMU every 100 sends (~10 s),
 so the number steps rather than tracks.
+
+Under the wattage a rounded bar shows GPU utilization (chestnutState.gpuUsagePercent, the SMU's AverageGfxActivity), and
+beside the logo's connector tab the GPU hotspot temperature (chestnutState.tempC), green to 60 C, then yellow and
+orange to red at 90 C. Both come from the same ~10 s SMU
+sample, so the bar's fill is smoothed to glide between steps.
 """
 import math
 
@@ -16,7 +21,7 @@ import raylib_nb as rl
 
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
-from openpilot.selfdrive.ui.bp.lib.egpu_badge import badge_mode, failure_reason
+from openpilot.selfdrive.ui.bp.lib.egpu_badge import badge_mode, failure_reason, temp_color, temp_text, usage_fraction
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -33,9 +38,23 @@ REASON_FONT_SIZE = 20
 REASON_COLOR = rl.Color(255, 176, 60, 255)
 REASON_GAP = 2
 # Screen-body area of the logo (where "GPU" sits), as fractions of the icon.
-BODY_CENTER_Y = 0.385
+BODY_CENTER_Y = 0.33
 TEXT_MAX_W = 0.80
-TEXT_MAX_H = 0.48
+TEXT_MAX_H = 0.44
+
+# Utilization bar inside the screen body, under the wattage (fractions of the icon).
+BAR_CENTER_Y = 0.64
+BAR_W = 0.70
+BAR_H = 6
+BAR_TRACK_COLOR = rl.Color(12, 20, 16, 70)
+BAR_FILL_COLOR = rl.Color(12, 20, 16, 235)
+# Temperature beside the connector tab (the tab ends at 0.54 of the width; its middle is 0.935 of the height).
+TEMP_FONT_SIZE = 19
+TEMP_OVERHANG = 3        # how far the temperature may run past the icon's right edge (into the backdrop padding)
+TEMP_LEFT_X = 0.58
+TAB_END_X = 0.54         # right end of the connector tab
+TAB_GAP = 3              # px kept between the tab and the temperature
+TEMP_CENTER_Y = 0.935
 MAX_FONT_SIZE = 40
 
 # Lines up with MiciComplication's column (WIDTH 80, 5 px from the right edge).
@@ -43,6 +62,11 @@ COMPLICATION_W = 80
 RIGHT_MARGIN = 5
 TOP_MARGIN = 14
 TEXT_CLEARANCE = 10  # gap kept between alert text and the badge
+
+# Subtle dark rounded backdrop behind the running badge so the temperature (on the road) always reads.
+BACKDROP_PAD = 4
+BACKDROP_RADIUS = 10
+BACKDROP_COLOR = rl.Color(0, 0, 0, 90)
 
 TEXT_COLOR = rl.Color(12, 20, 16, 235)
 # Partly see-through so the road shows behind it; the text keeps a little more weight than the logo.
@@ -56,17 +80,23 @@ PULSE_RATE = 6.0
 
 
 class EgpuWattsIcon(Widget):
-  def __init__(self):
+  def __init__(self, scale: float = 1.0):
     super().__init__()
+    self._s = scale
+    self._icon_w, self._icon_h = round(ICON_W * scale), round(ICON_H * scale)
+    self._failed_h = round(FAILED_H * scale)
     self._params = Params()
     self._enabled = self._params.get_bool(PARAM)
     self._param_counter = 0
-    self._texture: rl.Texture = gui_app.texture("../../../bluepilot/assets/icons_mici/bp_egpu_blank.png", ICON_W, ICON_H)
-    self._loading_texture: rl.Texture = gui_app.texture("icons_mici/chestnut.png", ICON_W, ICON_H)
-    self._failed_texture: rl.Texture = gui_app.texture("icons_mici/chestnut_orange.png", ICON_W, FAILED_H)
+    self._texture: rl.Texture = gui_app.texture("../../../bluepilot/assets/icons_mici/bp_egpu_blank.png", self._icon_w, self._icon_h)
+    self._loading_texture: rl.Texture = gui_app.texture("icons_mici/chestnut.png", self._icon_w, self._icon_h)
+    self._failed_texture: rl.Texture = gui_app.texture("icons_mici/chestnut_orange.png", self._icon_w, self._failed_h)
     self._font: rl.Font = gui_app.font(FontWeight.BOLD)
     self._alpha_filter = FirstOrderFilter(0.0, 0.15, 1 / gui_app.target_fps)
     self._watts: float | None = None
+    self._usage: float | None = None
+    self._temp_c: float | None = None
+    self._usage_filter = FirstOrderFilter(0.0, 0.5, 1 / gui_app.target_fps)
     self._reason = "FAILED"
 
   def _update_state(self) -> None:
@@ -80,6 +110,13 @@ class EgpuWattsIcon(Widget):
       self._watts = sm["chestnutState"].powerDrawW
     elif not sm.alive["chestnutState"]:
       self._watts = None
+    if sm.alive["chestnutState"] and sm.valid["chestnutState"]:
+      cs_now = sm["chestnutState"]
+      self._usage = float(cs_now.gpuUsagePercent)
+      self._temp_c = float(cs_now.tempC) if cs_now.tempC > 0 else self._temp_c
+    elif not sm.alive["chestnutState"]:
+      self._usage = None
+      self._temp_c = None
 
     # why the big model failed, from what the eGPU board reports (shown under the failure icon)
     alive = bool(sm.alive["chestnutState"] and sm.valid["chestnutState"])
@@ -94,6 +131,10 @@ class EgpuWattsIcon(Widget):
       return 0.0
     return RIGHT_MARGIN + COMPLICATION_W / 2 + ICON_W / 2 + TEXT_CLEARANCE
 
+  def _anchor(self, rect: rl.Rectangle) -> tuple[float, float]:
+    """(column center x, icon top y)."""
+    return rect.x + rect.width - RIGHT_MARGIN - COMPLICATION_W / 2, rect.y + TOP_MARGIN
+
   def watts_text(self) -> str:
     return f"{round(self._watts)}W" if self._watts is not None else "--W"
 
@@ -104,17 +145,18 @@ class EgpuWattsIcon(Widget):
     if alpha < 1e-2:
       return
 
-    column_center_x = rect.x + rect.width - RIGHT_MARGIN - COMPLICATION_W / 2
-    x = column_center_x - ICON_W / 2
-    y = rect.y + TOP_MARGIN
+    s = self._s
+    column_center_x, y = self._anchor(rect)
+    x = column_center_x - self._icon_w / 2
 
     if mode == "failed":
       rl.draw_texture_ex(self._failed_texture, rl.Vector2(x, y), 0.0, 1.0,
                          rl.Color(255, 255, 255, int(255 * FAILED_OPACITY * alpha)))
-      size = measure_text_cached(self._font, self._reason, REASON_FONT_SIZE)
-      pos = rl.Vector2(column_center_x - size.x / 2, y + FAILED_H + REASON_GAP)
-      rl.draw_text_ex(self._font, self._reason, rl.Vector2(pos.x + 1, pos.y + 1), REASON_FONT_SIZE, 0, rl.Color(0, 0, 0, int(160 * alpha)))
-      rl.draw_text_ex(self._font, self._reason, pos, REASON_FONT_SIZE, 0, rl.Color(REASON_COLOR.r, REASON_COLOR.g, REASON_COLOR.b, int(255 * alpha)))
+      reason_size = round(REASON_FONT_SIZE * s)
+      size = measure_text_cached(self._font, self._reason, reason_size)
+      pos = rl.Vector2(column_center_x - size.x / 2, y + self._failed_h + REASON_GAP * s)
+      rl.draw_text_ex(self._font, self._reason, rl.Vector2(pos.x + s, pos.y + s), reason_size, 0, rl.Color(0, 0, 0, int(160 * alpha)))
+      rl.draw_text_ex(self._font, self._reason, pos, reason_size, 0, rl.Color(REASON_COLOR.r, REASON_COLOR.g, REASON_COLOR.b, int(255 * alpha)))
       return
 
     if loading:
@@ -123,16 +165,49 @@ class EgpuWattsIcon(Widget):
                          rl.Color(255, 255, 255, int(255 * ICON_OPACITY * pulse * alpha)))
       return
 
+    # temperature placement first: the backdrop has to cover it
+    t = temp_text(self._temp_c)
+    icon_w, icon_h, pad = self._icon_w, self._icon_h, BACKDROP_PAD * s
+    temp_font = round(TEMP_FONT_SIZE * s)
+    tsize = measure_text_cached(self._font, t, temp_font)
+    room = icon_w + TEMP_OVERHANG * s - icon_w * TAB_END_X - TAB_GAP * s
+    if tsize.x > room:  # "100°" and up: shrink to stay clear of the tab
+      temp_font = int(temp_font * room / tsize.x)
+      tsize = measure_text_cached(self._font, t, temp_font)
+    tx = min(x + icon_w * TEMP_LEFT_X, x + icon_w + TEMP_OVERHANG * s - tsize.x)
+    tpos = rl.Vector2(tx, y + icon_h * TEMP_CENTER_Y - tsize.y / 2)
+
+    left, top = x - pad, y - pad
+    right = max(x + icon_w, tpos.x + tsize.x) + pad
+    bottom = max(y + icon_h, tpos.y + tsize.y) + pad / 2
+    backdrop = rl.Rectangle(left, top, right - left, bottom - top)
+    roundness = min(1.0, 2 * BACKDROP_RADIUS * s / min(backdrop.width, backdrop.height))
+    rl.draw_rectangle_rounded(backdrop, roundness, 12, rl.Color(BACKDROP_COLOR.r, BACKDROP_COLOR.g, BACKDROP_COLOR.b, int(BACKDROP_COLOR.a * alpha)))
+
     rl.draw_texture_ex(self._texture, rl.Vector2(x, y), 0.0, 1.0, rl.Color(255, 255, 255, int(255 * ICON_OPACITY * alpha)))
 
     text = self.watts_text()
-    font_size = MAX_FONT_SIZE
+    font_size = round(MAX_FONT_SIZE * s)
     size = measure_text_cached(self._font, text, font_size)
-    scale = min(1.0, ICON_W * TEXT_MAX_W / max(size.x, 1), ICON_H * TEXT_MAX_H / max(size.y, 1))
+    scale = min(1.0, self._icon_w * TEXT_MAX_W / max(size.x, 1), self._icon_h * TEXT_MAX_H / max(size.y, 1))
     if scale < 1.0:
       font_size = int(font_size * scale)
       size = measure_text_cached(self._font, text, font_size)
 
-    pos = rl.Vector2(column_center_x - size.x / 2, y + ICON_H * BODY_CENTER_Y - size.y / 2)
+    pos = rl.Vector2(column_center_x - size.x / 2, y + self._icon_h * BODY_CENTER_Y - size.y / 2)
     color = rl.Color(TEXT_COLOR.r, TEXT_COLOR.g, TEXT_COLOR.b, int(TEXT_COLOR.a * TEXT_OPACITY * alpha))
     rl.draw_text_ex(self._font, text, pos, font_size, 0, color)
+
+    # utilization bar: a rounded track with the fill drawn over it
+    fill = self._usage_filter.update(usage_fraction(self._usage))
+    bar_w, bar_h = icon_w * BAR_W, BAR_H * s
+    bar = rl.Rectangle(column_center_x - bar_w / 2, y + icon_h * BAR_CENTER_Y - bar_h / 2, bar_w, bar_h)
+    rl.draw_rectangle_rounded(bar, 1.0, 8, rl.Color(BAR_TRACK_COLOR.r, BAR_TRACK_COLOR.g, BAR_TRACK_COLOR.b, int(BAR_TRACK_COLOR.a * alpha)))
+    if fill * bar_w >= 1.0:
+      fill_w = max(fill * bar_w, bar_h)  # never narrower than the rounded ends
+      rl.draw_rectangle_rounded(rl.Rectangle(bar.x, bar.y, fill_w, bar_h), 1.0, 8,
+                                rl.Color(BAR_FILL_COLOR.r, BAR_FILL_COLOR.g, BAR_FILL_COLOR.b, int(BAR_FILL_COLOR.a * TEXT_OPACITY * alpha)))
+
+    # temperature beside the connector tab, colored by heat, with a shadow
+    rl.draw_text_ex(self._font, t, rl.Vector2(tpos.x + s, tpos.y + s), temp_font, 0, rl.Color(0, 0, 0, int(160 * alpha)))
+    rl.draw_text_ex(self._font, t, tpos, temp_font, 0, rl.Color(*temp_color(self._temp_c), int(255 * alpha)))

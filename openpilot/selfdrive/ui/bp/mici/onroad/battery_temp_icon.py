@@ -46,8 +46,9 @@ def _rl(color: tuple[int, int, int], alpha: float) -> rl.Color:
 
 
 class BatteryTempIcon(Widget):
-  def __init__(self):
+  def __init__(self, scale: float = 1.0):
     super().__init__()
+    self._s = scale
     self._params = Params()
     self._enabled = self._params.get_bool(PARAM)
     self._param_counter = 0
@@ -66,36 +67,40 @@ class BatteryTempIcon(Widget):
     if self._param_counter >= PARAM_REFRESH_FRAMES:
       self._param_counter = 0
       self._enabled = self._params.get_bool(PARAM)
-    self._telemetry = bt.telemetry_from(ui_state.sm, ui_state.started_frame) if self._enabled else None
+    self._telemetry = bt.telemetry_from(ui_state.sm, ui_state._started_frame) if self._enabled else None
     pack, coolant = self._telemetry if self._telemetry is not None else (None, None)
     self._thermal.update(pack, coolant, 1 / gui_app.target_fps)
 
   def _draw_battery(self, x: float, y: float, pack_c: float, optimal: bool, alpha: float) -> None:
     color = bt.temp_color(pack_c)
-    body = rl.Rectangle(x, y + NUB_H, BODY_W, BODY_H)
+    s = self._s
+    body_w, body_h, nub_w, nub_h, degree_r = BODY_W * s, BODY_H * s, NUB_W * s, NUB_H * s, DEGREE_R * s
+    body = rl.Rectangle(x, y + nub_h, body_w, body_h)
     radius = 0.28
     # soft backing so the icon reads over the camera image
-    rl.draw_rectangle_rounded(rl.Rectangle(body.x - 2, body.y - 2, body.width + 4, body.height + 4), radius, 8,
+    rl.draw_rectangle_rounded(rl.Rectangle(body.x - 2 * s, body.y - 2 * s, body.width + 4 * s, body.height + 4 * s), radius, 8,
                               rl.Color(0, 0, 0, int(110 * alpha)))
     # terminal nub
-    rl.draw_rectangle_rounded(rl.Rectangle(x + (BODY_W - NUB_W) / 2, y, NUB_W, NUB_H + 3), 0.5, 4, _rl((235, 235, 235), 0.85 * alpha))
+    rl.draw_rectangle_rounded(rl.Rectangle(x + (body_w - nub_w) / 2, y, nub_w, nub_h + 3 * s), 0.5, 4, _rl((235, 235, 235), 0.85 * alpha))
     # temperature fill, rising from the bottom
-    fill_h = max(BODY_H * bt.fill_fraction(pack_c) - 4, 3)
-    fill = rl.Rectangle(body.x + 3, body.y + body.height - 3 - fill_h, BODY_W - 6, fill_h)
+    fill_h = max(body_h * bt.fill_fraction(pack_c) - 4 * s, 3 * s)
+    fill = rl.Rectangle(body.x + 3 * s, body.y + body.height - 3 * s - fill_h, body_w - 6 * s, fill_h)
     rl.draw_rectangle_rounded(fill, 0.3, 6, _rl(color, 0.72 * alpha))
-    rl.draw_rectangle_rounded_lines_ex(body, radius, 8, OUTLINE_THICKNESS, _rl(bt.outline_color(optimal), 0.95 * alpha))
+    rl.draw_rectangle_rounded_lines_ex(body, radius, 8, OUTLINE_THICKNESS * s, _rl(bt.outline_color(optimal), 0.95 * alpha))
 
     text = bt.temp_text(pack_c)
-    room = BODY_W - 4 - 2 * DEGREE_R
-    size = measure_text_cached(self._font, text, FONT_SIZE)
-    font_size = FONT_SIZE if size.x <= room else int(FONT_SIZE * room / size.x)
+    room = body_w - 4 * s - 2 * degree_r
+    full_size = round(FONT_SIZE * s)
+    size = measure_text_cached(self._font, text, full_size)
+    font_size = full_size if size.x <= room else int(full_size * room / size.x)
     size = measure_text_cached(self._font, text, font_size)
     # the number is centered with its degree mark counted in, so the pair sits in the middle of the body
-    pos = rl.Vector2(body.x + (BODY_W - size.x - 2 * DEGREE_R - 1) / 2, body.y + BODY_H * TEXT_CENTER - size.y / 2)
-    rl.draw_text_ex(self._font, text, rl.Vector2(pos.x + 1, pos.y + 1), font_size, 0, SHADOW)
+    pos = rl.Vector2(body.x + (body_w - size.x - 2 * degree_r - s) / 2, body.y + body_h * TEXT_CENTER - size.y / 2)
+    rl.draw_text_ex(self._font, text, rl.Vector2(pos.x + s, pos.y + s), font_size, 0, SHADOW)
     rl.draw_text_ex(self._font, text, pos, font_size, 0, rl.Color(255, 255, 255, int(255 * alpha)))
-    ring = rl.Vector2(pos.x + size.x + DEGREE_R + 1, pos.y + size.y * 0.24)
-    rl.draw_circle_lines(int(ring.x), int(ring.y), DEGREE_R, rl.Color(255, 255, 255, int(255 * alpha)))
+    ring = rl.Vector2(pos.x + size.x + degree_r + s, pos.y + size.y * 0.24)
+    color = rl.Color(255, 255, 255, int(255 * alpha))
+    rl.draw_ring(ring, degree_r - max(s, 1) / 2, degree_r + max(s, 1) / 2, 0, 360, 24, color)
 
   def _draw_arrow(self, center_x: float, center_y: float, trend: bt.Trend, alpha: float) -> None:
     pulse = ARROW_PULSE_MIN + (1.0 - ARROW_PULSE_MIN) * (0.5 - 0.5 * math.cos(rl.get_time() * ARROW_PULSE_RATE))
@@ -103,13 +108,16 @@ class BatteryTempIcon(Widget):
     up = trend == bt.Trend.HEATING
 
     def tri(grow: float):
-      w, h = ARROW_W / 2 + grow, ARROW_H / 2 + grow
+      w, h = (ARROW_W / 2 + grow) * self._s, (ARROW_H / 2 + grow) * self._s
       if up:      # counter-clockwise vertices for raylib
-        return rl.Vector2(center_x, center_y - h), rl.Vector2(center_x - w, center_y + h), rl.Vector2(center_x + w, center_y + h)
-      return rl.Vector2(center_x - w, center_y - h), rl.Vector2(center_x, center_y + h), rl.Vector2(center_x + w, center_y - h)
+        return [rl.Vector2(center_x, center_y - h), rl.Vector2(center_x - w, center_y + h), rl.Vector2(center_x + w, center_y + h)]
+      return [rl.Vector2(center_x - w, center_y - h), rl.Vector2(center_x, center_y + h), rl.Vector2(center_x + w, center_y - h)]
 
-    rl.draw_triangle(*tri(1.6), rl.Color(0, 0, 0, int(170 * alpha)))    # dark rim so the arrow reads over any fill color
-    rl.draw_triangle(*tri(0.0), color)
+    rl.draw_triangle_fan(tri(1.6), 3, rl.Color(0, 0, 0, int(170 * alpha)))    # dark rim so the arrow reads over any fill color
+    rl.draw_triangle_fan(tri(0.0), 3, color)
+
+  def _center(self, rect: rl.Rectangle) -> tuple[float, float]:
+    return rect.x + rect.width * CENTER_X, rect.y + rect.height * CENTER_Y
 
   def _render(self, rect: rl.Rectangle) -> None:
     visible = bt.should_show(self._enabled, self._telemetry, self._hud_busy)
@@ -119,10 +127,9 @@ class BatteryTempIcon(Widget):
     pack_c, _ = self._telemetry
     trend = self._thermal.trend
 
-    cx = rect.x + rect.width * CENTER_X
-    cy = rect.y + rect.height * CENTER_Y
-    x = cx - BODY_W / 2
-    y = cy - (NUB_H + BODY_H) / 2
+    cx, cy = self._center(rect)
+    x = cx - BODY_W * self._s / 2
+    y = cy - (NUB_H + BODY_H) * self._s / 2
     self._draw_battery(x, y, pack_c, self._thermal.optimal, alpha)
     if trend != bt.Trend.STEADY:
-      self._draw_arrow(cx, y + NUB_H + BODY_H * ARROW_CENTER, trend, alpha)
+      self._draw_arrow(cx, y + (NUB_H + BODY_H * ARROW_CENTER) * self._s, trend, alpha)

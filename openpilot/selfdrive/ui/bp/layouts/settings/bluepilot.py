@@ -97,6 +97,8 @@ class BluePilotLayout(Widget):
       ("ShowBrakeStatus", self._show_brake_status),
       ("BPHideOnroadBorder", self._hide_onroad_border),
       ("BPShowConfidenceBall", self._show_confidence_ball),
+      ("BPShowEgpuWatts", self._show_egpu_watts),
+      ("BPShowBatteryTemp", self._show_battery_temp),
       ("BPShowMadsBeam", self._show_mads_beam),
       ("BPAnimateSteeringWheel", self._animate_steering_wheel),
       ("BPUseCustomSounds", self._use_custom_sounds),
@@ -234,6 +236,22 @@ class BluePilotLayout(Widget):
       lambda: tr("Display the confidence ball on the left side of the driving view."),
       initial_state=self._safe_get_bool(self._params, "BPShowConfidenceBall"),
       callback=lambda state: self._toggle_callback(state, "BPShowConfidenceBall"),
+      icon="warning.png"
+    )
+
+    self._show_egpu_watts = toggle_item(
+      lambda: tr("Show eGPU Wattage"),
+      lambda: tr("While the big model runs on the eGPU, show the eGPU icon with its power draw in the driving view."),
+      initial_state=self._safe_get_bool(self._params, "BPShowEgpuWatts"),
+      callback=lambda state: self._toggle_callback(state, "BPShowEgpuWatts"),
+      icon="warning.png"
+    )
+
+    self._show_battery_temp = toggle_item(
+      lambda: tr("Show Battery Temp"),
+      lambda: tr("Show the HV battery temperature icon with the coolant heating or cooling arrow."),
+      initial_state=self._safe_get_bool(self._params, "BPShowBatteryTemp"),
+      callback=lambda state: self._toggle_callback(state, "BPShowBatteryTemp"),
       icon="warning.png"
     )
 
@@ -919,6 +937,8 @@ class BluePilotLayout(Widget):
         self._show_brake_status,
         self._show_confidence_ball,
         self._show_mads_beam,
+        self._show_egpu_watts,
+        self._show_battery_temp,
         self._animate_steering_wheel,
         self._wheel_icon_style_btn,
         self._dm_icon_style_btn,

@@ -15,6 +15,28 @@ PCIE_L0 = 0x78
 
 
 class TestEgpuBadge(unittest.TestCase):
+  def test_the_usage_bar_fill_is_clamped(self):
+    for percent, expected in ((None, 0.0), (0, 0.0), (45, 0.45), (100, 1.0), (130, 1.0), (-5, 0.0)):
+      with self.subTest(percent=percent):
+        self.assertAlmostEqual(eb.usage_fraction(percent), expected)
+
+  def test_the_temperature_text(self):
+    for temp, expected in ((47.0, "47°"), (46.6, "47°"), (None, "--°"), (0.0, "--°")):
+      with self.subTest(temp=temp):
+        assert eb.temp_text(temp) == expected
+
+  def test_the_temperature_color_stops(self):
+    for temp, expected in (
+      (40.0, (60, 220, 100)), (60.0, (60, 220, 100)),   # green up to 60
+      (70.0, (255, 220, 0)),                            # yellow
+      (80.0, (255, 140, 0)),                            # orange
+      (90.0, (255, 45, 35)), (105.0, (255, 45, 35)),    # red at 90 and above
+      (75.0, (255, 180, 0)),                            # halfway yellow -> orange
+      (None, (255, 255, 255)),
+    ):
+      with self.subTest(temp=temp):
+        assert eb.temp_color(temp) == expected
+
   def test_the_badge_for_each_state(self):
     for state, watts_enabled, expected in [
       ("active", True, "watts"),
