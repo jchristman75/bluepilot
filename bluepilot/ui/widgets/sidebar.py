@@ -140,6 +140,12 @@ class SidebarBP(Widget):
     self._debug_btn.set_on_click(self._handle_debug_click)
     self._debug_btn.set_scale(0.65)
 
+    # Charging button (Ford BEV/PHEV telemetry) - only shown while charging data is available
+    self._charging_btn = IconButton("icons_mici/settings/charge_icon.png")
+    self._charging_btn.set_on_click(self._handle_charging_click)
+    self._charging_btn.set_scale(0.65)
+    self._charging_data_available = False
+
     # Shortcut straight to the BluePilot settings panel: the BP lettermark, as on its settings nav entry
     self._bluepilot_btn = IconButton(BP_ICON)
     self._bluepilot_btn.set_on_click(self._handle_bluepilot_click)
@@ -186,7 +192,8 @@ class SidebarBP(Widget):
   def set_callbacks(self, on_settings: Callable | None = None, on_flag: Callable | None = None,
                     on_info: Callable | None = None, on_debug: Callable | None = None,
                     on_network: Callable | None = None, open_settings: Callable | None = None,
-                    on_bluepilot: Callable | None = None, on_big_model: Callable | None = None):
+                    on_bluepilot: Callable | None = None, on_big_model: Callable | None = None,
+                    on_charging: Callable | None = None):
     """Set button callbacks - supports both old and new API"""
     self._on_settings_click = on_settings
     self._on_flag_click = on_flag
@@ -195,6 +202,7 @@ class SidebarBP(Widget):
     self._on_network_click = on_network
     self._on_bluepilot_click = on_bluepilot
     self._on_big_model_click = on_big_model
+    self._on_charging_click = on_charging
     self._open_settings_callback = open_settings
 
   def _handle_settings_click(self):
@@ -216,6 +224,10 @@ class SidebarBP(Widget):
   def _handle_debug_click(self):
     if self._on_debug_click:
       self._on_debug_click()
+
+  def _handle_charging_click(self):
+    if self._on_charging_click:
+      self._on_charging_click()
 
   def _handle_bluepilot_click(self):
     if self._on_bluepilot_click:
@@ -264,6 +276,15 @@ class SidebarBP(Widget):
 
     # Update metric cards with current values
     self._update_metric_cards()
+
+    # Charging button visibility follows whether the car is reporting charging telemetry
+    try:
+      charging = sm['carStateBP'].charging
+      self._charging_data_available = bool(charging.dataAvailable)
+      self._charging_btn.set_glow(bool(charging.chargingActive))
+    except (KeyError, AttributeError, TypeError):
+      self._charging_data_available = False
+      self._charging_btn.set_glow(False)
 
   @staticmethod
   def _big_model_in_play() -> bool:
@@ -582,6 +603,11 @@ class SidebarBP(Widget):
     # Debug only when onroad
     if ui_state.started and self._debug_btn:
       self._debug_btn.render(rl.Rectangle(self._btn_x, bottom_y, btn_size, btn_size))
+      bottom_y -= btn_size + btn_spacing
+
+    # Charging only when the car is reporting charging telemetry
+    if self._charging_data_available:
+      self._charging_btn.render(rl.Rectangle(self._btn_x, bottom_y, btn_size, btn_size))
       bottom_y -= btn_size + btn_spacing
 
     # BluePilot: chestnut status above the buttons while one is connected; display only

@@ -16,6 +16,8 @@ from openpilot.common.bluepilot import is_bluepilot
 SCREEN_MIRROR = None
 if is_bluepilot():
   from openpilot.selfdrive.ui.bp.lib.screen_mirror import screen_mirror as SCREEN_MIRROR
+  # BluePilot: charge-session watcher that opens the charging screen on its own
+  from openpilot.selfdrive.ui.bp.charging.auto_open import charging_auto_open
 # End BluePilot
 
 BIG_UI = gui_app.big_ui()
@@ -56,6 +58,13 @@ def main():
   for should_render, frame_time, cpu_time in gui_app.render():
     extra_start = time.monotonic()
     ui_state.update()
+
+    # BluePilot: poll the charge session here, not from a widget/nav tick -- those are
+    # gated on rendering, and a session that starts with the screen off still has to
+    # bring up the charging screen (see charging/auto_open.py).
+    if is_bluepilot():
+      charging_auto_open.update()
+    # End BluePilot
 
     if should_render:
       # BluePilot: hand the finished frame (before the dim overlay) to a phone mirroring this screen

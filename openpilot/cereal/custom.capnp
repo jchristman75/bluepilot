@@ -738,6 +738,7 @@ struct CarStateBP @0xb057204d7deadf3f {
   brakeLightStatus @2 :BrakeLightStatus;
   gps @3 :Gps;
   parkAid @4 :ParkAid;
+  charging @5 :Charging;
 
   # Ford APIM GPS; ubloxd's fallback when the u-blox has no fix
   struct Gps {
@@ -794,6 +795,16 @@ struct CarStateBP @0xb057204d7deadf3f {
     frontChime @5 :UInt8;       # the chime step the module asks for, 0 none
     rearChime @6 :UInt8;
     fault @7 :UInt8;            # PrkAid_D_Falt: 0 no fault
+  }
+
+  struct Charging {
+    dataAvailable @0 :Bool;
+    chargingActive @1 :Bool;  # true when ChrgStat_D_ActlMntr indicates an active charge (parked or driving)
+    statusText @2 :Text;
+    statusValue @3 :UInt8;  # Raw numeric value for PlotJuggler compatibility
+    powerKw @4 :Float32;  # power into the HV pack while charging (Mach-E, F-150 Lightning: pack V x HV_Battery_Current_BP; else = powerLimitKw)
+    powerLimitKw @5 :Float32;  # what the pack will accept right now (BattTrac2_Pw_ChrgInst)
+    dcFastCharging @6 :Bool;  # ChrgStat_D2_Dsply (0x440) == 8 ChargingDCFastChange; AC charging is 7
   }
 }
 
