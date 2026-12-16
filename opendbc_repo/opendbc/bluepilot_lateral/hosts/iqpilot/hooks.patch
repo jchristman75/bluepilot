@@ -1,0 +1,191 @@
+diff --git a/iqdbc/car/ford/carcontroller.py b/iqdbc/car/ford/carcontroller.py
+index e00869f..ed13d51 100644
+--- a/iqdbc/car/ford/carcontroller.py
++++ b/iqdbc/car/ford/carcontroller.py
+@@ -5,6 +5,7 @@ from iqdbc.car import ACCELERATION_DUE_TO_GRAVITY, Bus, DT_CTRL, apply_hysteresi
+ from iqdbc.car.ford import fordcan
+ from iqdbc.car.ford.values import CarControllerParams, FordFlags, CAR
+ from iqdbc.car.interfaces import CarControllerBase, V_CRUISE_MAX
++from iqdbc.bluepilot_lateral.hosts.iqpilot.lateral import BluePilotLateral  # BluePilot
+ 
+ LongCtrlState = structs.CarControl.Actuators.LongControlState
+ VisualAlert = structs.CarControl.HUDControl.VisualAlert
+@@ -38,6 +39,7 @@ class CarController(CarControllerBase):
+     super().__init__(dbc_names, CP, CP_IQ)
+     self.packer = CANPacker(dbc_names[Bus.pt])
+     self.CAN = fordcan.CanBus(CP)
++    self.bp = BluePilotLateral(CP, CP_IQ, self.packer, self.CAN)  # BluePilot
+ 
+     self.apply_curvature_last = 0
+     self.anti_overshoot_curvature_last = 0
+@@ -52,6 +54,7 @@ class CarController(CarControllerBase):
+ 
+   def update(self, CC, CC_IQ, CS, now_nanos):
+     can_sends = []
++    bp_active = self.bp.update(CC_IQ)  # BluePilot
+ 
+     actuators = CC.actuators
+     hud_control = CC.hudControl
+@@ -74,7 +77,10 @@ class CarController(CarControllerBase):
+ 
+     ### lateral control ###
+     # send steer msg at 20Hz
+-    if (self.frame % CarControllerParams.STEER_STEP) == 0:
++    if bp_active and (self.frame % CarControllerParams.STEER_STEP) == 0:  # BluePilot
++      lat_sends, self.apply_curvature_last = self.bp.step_lateral(CC, CS)
++      can_sends.extend(lat_sends)
++    elif (self.frame % CarControllerParams.STEER_STEP) == 0:
+       # Bronco and some other cars consistently overshoot curv requests
+       # Apply some deadzone + smoothing convergence to avoid oscillations
+       if self.CP.carFingerprint in (CAR.FORD_BRONCO_SPORT_MK1, CAR.FORD_F_150_MK14):
+@@ -108,7 +114,8 @@ class CarController(CarControllerBase):
+         can_sends.append(fordcan.create_lat_ctl_msg(self.packer, self.CAN, CC.latActive, 0., 0., -self.apply_curvature_last, 0.))
+ 
+     # send lka msg at 33Hz
+-    if (self.frame % CarControllerParams.LKA_STEP) == 0:
++    # BluePilot: the lane-message variant says which of the camera's messages are sent in its place
++    if (self.frame % CarControllerParams.LKA_STEP) == 0 and self.bp.lane_message.replaces(0x3CA):
+       can_sends.append(fordcan.create_lka_msg(self.packer, self.CAN))
+ 
+     ### longitudinal control ###
+diff --git a/iqdbc/car/structs.py b/iqdbc/car/structs.py
+index 924d3e5..56b67fc 100644
+--- a/iqdbc/car/structs.py
++++ b/iqdbc/car/structs.py
+@@ -4,6 +4,7 @@ from typing import dataclass_transform, get_origin
+ import os
+ import capnp
+ from iqdbc.car.common.basedir import BASEDIR
++from iqdbc.bluepilot_lateral.host_types import LateralInputs  # BluePilot: the per-frame inputs controlsd fills
+ try:
+   from iqpilot.cereal import car
+ except ImportError:
+@@ -54,6 +55,7 @@ class IQCarParams:
+   longitudinalStoppingSpeedOverride: float = auto_field()
+   stoppingDecelRateOverride: float = auto_field()
+   longActiveWithGasOverride: bool = auto_field()
++  lateralInputsRequired: bool = auto_field()  # BluePilot: controlsd fills IQCarControl.lateralInputs and params
+   longitudinalActuation: 'IQCarParams.LongitudinalActuation' = field(default_factory=lambda: IQCarParams.LongitudinalActuation())
+ 
+   @auto_dataclass
+@@ -136,6 +138,7 @@ class IQCarControl:
+   useRadarAccel: bool = auto_field()
+   radarSetSpeedKph: float = auto_field()
+   radarGapBars: int = auto_field()
++  lateralInputs: 'LateralInputs' = field(default_factory=lambda: LateralInputs())  # BluePilot
+   longitudinalComfort: 'IQCarControl.LongitudinalComfort' = field(default_factory=lambda: IQCarControl.LongitudinalComfort())
+ 
+   @auto_dataclass
+diff --git a/iqdbc/lvbs/car/interfaces.py b/iqdbc/lvbs/car/interfaces.py
+index f6cc920..e7421b4 100644
+--- a/iqdbc/lvbs/car/interfaces.py
++++ b/iqdbc/lvbs/car/interfaces.py
+@@ -8,6 +8,7 @@ from collections.abc import Callable
+ 
+ from iqdbc.car import structs
+ from iqdbc.car.can_definitions import CanRecvCallable, CanSendCallable
++from iqdbc.bluepilot_lateral.hosts.iqpilot.safety_param import init_ford_safety_param_iq  # BluePilot
+ from iqdbc.car.subaru.values import SubaruFlags
+ from iqdbc.car.tesla.values import LEGACY_CARS
+ from iqdbc.lvbs.car.subaru.iq_values import SubaruFlagsIQ, SubaruSafetyFlagsIQ
+@@ -80,6 +81,7 @@ def apply_iq_car_config(CI, CP: structs.CarParams, CP_IQ: structs.IQCarParams,
+   _apply_tesla_options(CP, CP_IQ, params_dict)
+   _apply_creep_assist(CP, CP_IQ, params_dict)
+   _apply_toyota_options(CP, CP_IQ, params_dict)
++  init_ford_safety_param_iq(CP, CP_IQ, params_dict)  # BluePilot
+ 
+ 
+ def _apply_long_tuning(CI, CP: structs.CarParams, CP_IQ: structs.IQCarParams,
+diff --git a/iqdbc/safety/modes/ford.h b/iqdbc/safety/modes/ford.h
+index 26ec0af..11aec2e 100644
+--- a/iqdbc/safety/modes/ford.h
++++ b/iqdbc/safety/modes/ford.h
+@@ -94,6 +94,16 @@ static const NativeCurvatureSteeringLimits FORD_STEERING_LIMITS = {
+   .curvature_error_min_speed = 10.0,
+ };
+ 
++// BluePilot: its steering check, from the bluepilot_lateral subtree. The bindings point the library at
++// IQ's native-curvature names.
++#define BP_HOST_CURVATURE_LIMITS NativeCurvatureSteeringLimits
++#define BP_HOST_CURVATURE_STATE native_curvature_state
++#define BP_HOST_RT_CURVATURE_RATE_CHECK rt_native_curvature_rate_limit_check
++#define BP_HOST_LAT_ALLOWED() is_lat_active()
++#define BP_HOST_SPEED_MISMATCH_CHECK() ((void)0)  // ford_rx_hook runs it on FORD_EngVehicleSpThrottle2
++// cppcheck-suppress misra-c2012-20.1; needs the Ford constants defined above
++#include "iqdbc/bluepilot_lateral/safety/ford.h"
++
+ static void ford_rx_hook(const CANPacket_t *msg) {
+   if (msg->bus == FORD_MAIN_BUS) {
+     // Update in motion state from standstill signal
+@@ -234,12 +244,17 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
+     unsigned int raw_path_angle = (msg->data[3] << 3) | (msg->data[4] >> 5);
+     unsigned int raw_path_offset = (msg->data[5] << 2) | (msg->data[6] >> 6);
+ 
+-    // These signals are not yet tested with the current safety limits
+-    bool violation = (raw_curvature_rate != FORD_INACTIVE_CURVATURE_RATE) || (raw_path_angle != FORD_INACTIVE_PATH_ANGLE) || (raw_path_offset != FORD_INACTIVE_PATH_OFFSET);
+-
+-    // Check angle error and steer_control_enabled
+-    int desired_curvature = raw_curvature - FORD_INACTIVE_CURVATURE;  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
+-    violation |= steer_native_curvature_cmd_checks(desired_curvature, steer_control_enabled, FORD_STEERING_LIMITS);
++    bool violation = false;
++    if (ford_bp_lateral) {  // BluePilot: its steering check
++      violation = ford_bp_lmc_tx(false, raw_curvature, raw_curvature_rate, raw_path_offset, raw_path_angle, steer_control_enabled);
++    } else {
++      // These signals are not yet tested with the current safety limits
++      violation = (raw_curvature_rate != FORD_INACTIVE_CURVATURE_RATE) || (raw_path_angle != FORD_INACTIVE_PATH_ANGLE) || (raw_path_offset != FORD_INACTIVE_PATH_OFFSET);
++
++      // Check angle error and steer_control_enabled
++      int desired_curvature = raw_curvature - FORD_INACTIVE_CURVATURE;  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
++      violation |= steer_native_curvature_cmd_checks(desired_curvature, steer_control_enabled, FORD_STEERING_LIMITS);
++    }
+ 
+     if (violation) {
+       tx = false;
+@@ -255,12 +270,17 @@ static bool ford_tx_hook(const CANPacket_t *msg) {
+     unsigned int raw_path_angle = ((msg->data[3] & 0x1FU) << 6) | (msg->data[4] >> 2);
+     unsigned int raw_path_offset = ((msg->data[4] & 0x3U) << 8) | msg->data[5];
+ 
+-    // These signals are not yet tested with the current safety limits
+-    bool violation = (raw_curvature_rate != FORD_CANFD_INACTIVE_CURVATURE_RATE) || (raw_path_angle != FORD_INACTIVE_PATH_ANGLE) || (raw_path_offset != FORD_INACTIVE_PATH_OFFSET);
+-
+-    // Check angle error and steer_control_enabled
+-    int desired_curvature = raw_curvature - FORD_INACTIVE_CURVATURE;  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
+-    violation |= steer_native_curvature_cmd_checks(desired_curvature, steer_control_enabled, FORD_STEERING_LIMITS);
++    bool violation = false;
++    if (ford_bp_lateral) {  // BluePilot: its steering check
++      violation = ford_bp_lmc_tx(true, raw_curvature, raw_curvature_rate, raw_path_offset, raw_path_angle, steer_control_enabled);
++    } else {
++      // These signals are not yet tested with the current safety limits
++      violation = (raw_curvature_rate != FORD_CANFD_INACTIVE_CURVATURE_RATE) || (raw_path_angle != FORD_INACTIVE_PATH_ANGLE) || (raw_path_offset != FORD_INACTIVE_PATH_OFFSET);
++
++      // Check angle error and steer_control_enabled
++      int desired_curvature = raw_curvature - FORD_INACTIVE_CURVATURE;  // /FORD_STEERING_LIMITS.curvature_to_can to get real curvature
++      violation |= steer_native_curvature_cmd_checks(desired_curvature, steer_control_enabled, FORD_STEERING_LIMITS);
++    }
+ 
+     if (violation) {
+       tx = false;
+@@ -331,6 +351,8 @@ static safety_config ford_init(uint16_t param) {
+   } else {
+     ret = BUILD_SAFETY_CFG(ford_rx_checks, FORD_LONG_TX_MSGS);
+   }
++
++  ford_bp_init(current_safety_param_iq);  // BluePilot: its startup bits
+   return ret;
+ }
+ 
+diff --git a/iqdbc/safety/tests/test.sh b/iqdbc/safety/tests/test.sh
+index 1ff4ee8..9c8b425 100755
+--- a/iqdbc/safety/tests/test.sh
++++ b/iqdbc/safety/tests/test.sh
+@@ -10,8 +10,8 @@ source ../../../setup.sh
+ rm -f ./libsafety/*.gcda
+ scons -j$(nproc) -D
+ 
+-# run safety tests and generate coverage data
+-pytest -n8 --ignore-glob=misra/*
++# run safety tests and generate coverage data (and the BluePilot ones, from the bluepilot_lateral subtree)
++pytest -n8 --ignore-glob=misra/* . ../../bluepilot_lateral/safety/tests
+ 
+ if [ "$(uname)" = "Darwin" ]; then
+   GCOV_EXEC="/opt/homebrew/opt/llvm@18/bin/llvm-cov gcov"
